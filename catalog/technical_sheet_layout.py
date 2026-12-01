@@ -16,6 +16,7 @@ NITROLUX_HEADERS = (
 # Zero-based indexes. Structured fields precede the free-form technical sheet,
 # so current column values take precedence when the presentation deduplicates them.
 NITROLUX_TECHNICAL_COLUMNS = {
+    5: "CEST",
     6: "Código Inmetro",
     12: "Potência (W)", 13: "Temperatura de cor (K)", 14: "Tensão (V)",
     15: "Índice de proteção (IP)", 16: "IRC", 17: "Fluxo luminoso (lm)",

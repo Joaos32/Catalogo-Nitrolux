@@ -216,14 +216,14 @@ def test_nitrolux_layout_groups_and_photo_errors(active_catalog):
     assert preview["invalid_count"] == 0
     assert [row["row"] for row in preview["rows"]] == [4, 6]
     specs = preview["rows"][0]["specs"]
-    for part in ("Código Inmetro: 004696/2019", "Potência (W): 12 W", "Produto - Largura (cm): 6",
+    for part in ("CEST: 900100", "Código Inmetro: 004696/2019", "Potência (W): 12 W", "Produto - Largura (cm): 6",
                  "Produto - Peso líquido (kg): 0.037", "Embalagem - Peso bruto (kg): 0.043",
                  "Embalagem - Altura (cm): 12", "Caixa master - Peso bruto (kg): 2.88",
                  "Caixa master - Altura (cm): 20", "Código de barras EAN: 7896688160487",
                  "Código de barras DUN: 78966881604878", "Cubagem: 0.000396", "Frequência: 60 Hz"):
         assert part in specs
     assert specs.index("Potência") < specs.index("Frequência")
-    for excluded in ("8539.52.00", "900100", "Outro nome", "Outro título", "palavra-chave",
+    for excluded in ("8539.52.00", "Outro nome", "Outro título", "palavra-chave",
                      "Descrição comercial", "#VALUE!", "#REF!", "***", "=1+1"):
         assert excluded not in specs
     assert post(client, "import", content, preview_key=preview["preview_key"]).status_code == 200
@@ -232,9 +232,33 @@ def test_nitrolux_layout_groups_and_photo_errors(active_catalog):
     assert saved["1234"]["Categoria"] == "PENDENTE"
     assert saved["1234"]["Descricao"] == "Original"
     assert saved["1234"]["FotoBranco"] == "https://example.com/foto.jpg"
+    assert saved["1234"]["Especificacoes"] == specs
 
 
-@pytest.mark.parametrize("column", ["B", "L", "M", "AS"])
+@pytest.mark.parametrize(("value", "expected"), [
+    ("0090100", "0090100"), ("09.001.00", "09.001.00"),
+    (900100, "900100"), (900100.0, "900100"),
+])
+def test_nitrolux_cest_survives_preview_and_import(active_catalog, value, expected):
+    content = nitrolux_excel({"B4": 1234, "F4": value, "M4": "12 W"})
+    client = TestClient(app)
+    preview = post(client, "preview", content).json()
+    assert preview["invalid_count"] == 0
+    assert f"CEST: {expected}" in preview["rows"][0]["specs"]
+    assert post(client, "import", content, preview_key=preview["preview_key"]).status_code == 200
+    saved = erp_catalog.load_erp_index()["1234"]
+    assert saved["Especificacoes"] == preview["rows"][0]["specs"]
+
+
+@pytest.mark.parametrize("value", [None, "", "***", "-", "--"])
+def test_nitrolux_missing_cest_does_not_add_an_empty_field(active_catalog, value):
+    content = nitrolux_excel({"B4": 1234, "F4": value, "M4": "12 W"})
+    preview = read_technical_sheet(content, "dados.xlsx")
+    assert preview["invalid_count"] == 0
+    assert "CEST" not in preview["rows"][0]["specs"]
+
+
+@pytest.mark.parametrize("column", ["B", "F", "L", "M", "AS"])
 def test_nitrolux_used_cell_errors_are_not_ignored(active_catalog, column):
     content = nitrolux_excel({"B4": 1234, "L4": "Vidro", f"{column}4": "=1+1"})
     preview = read_technical_sheet(content, "dados.xlsx")

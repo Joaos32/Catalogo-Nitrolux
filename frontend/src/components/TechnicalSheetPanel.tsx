@@ -94,7 +94,7 @@ export default function TechnicalSheetPanel({ onApplied, onUnauthorized }: Props
       <div className="admin-status-box">
         <strong>Modelo de cadastro Nitrolux</strong>
         <p>Use o mesmo formato do arquivo <b>teste.xlsx</b>: cabeçalhos na <b>linha 3</b>, produtos a partir da <b>linha 4</b> e código na <b>coluna B</b>. Mantenha as colunas nas posições originais.</p>
-        <p>A leitura usa a <b>Ficha técnica (L)</b>, as características e medidas de <b>M a AC</b>, a <b>Embalagem (AD a AH)</b>, a <b>Caixa master (AI a AO)</b>, o <b>código Inmetro (G)</b> e a <b>Cubagem (AS)</b>.</p>
+        <p>A leitura usa o <b>CEST (F)</b>, a <b>Ficha técnica (L)</b>, as características e medidas de <b>M a AC</b>, a <b>Embalagem (AD a AH)</b>, a <b>Caixa master (AI a AO)</b>, o <b>código Inmetro (G)</b> e a <b>Cubagem (AS)</b>.</p>
         <span className="admin-status-meta">Formato .xlsx, até 300 MB e 10.000 produtos por aba. Use valores fixos nos dados técnicos; a fórmula de cubagem pelas medidas da embalagem é aceita. Para preservar zeros à esquerda, formate o código como texto.</span>
         <span className="admin-status-meta">As colunas de fotos AP, AQ e AR são ignoradas, inclusive quando contêm erros. Planilhas com imagens são aceitas.</span>
         <span className="admin-status-meta">A aplicação substitui as especificações dos produtos válidos. Nomes, fotos e os demais dados do cadastro são preservados. Linhas com problemas são ignoradas.</span>

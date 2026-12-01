@@ -14,7 +14,8 @@ independentemente do nome do arquivo ou da aba.
 | --- | --- |
 | A e C | Categoria e descrição de referência; preserva os campos do catálogo. |
 | B | Código do produto. |
-| D a F | NCM, IPI e CEST; não fazem parte das especificações. |
+| D e E | NCM e IPI; não fazem parte das especificações. |
+| F | CEST, incluído nos dados técnicos do produto e na ficha em PDF. Use texto para preservar zeros à esquerda e pontuação. |
 | G | Código Inmetro. |
 | H a K | Conteúdo comercial; preserva os campos do catálogo. |
 | L | Texto da ficha técnica. |
@@ -35,6 +36,10 @@ no catálogo e erros/fórmulas nas células efetivamente importadas ficam marcad
 para correção; somente linhas válidas podem atualizar as especificações.
 A aplicação exige a prévia e preserva nomes, descrições, categorias e fotos.
 Não executa fórmulas e não importa automaticamente ao selecionar o arquivo.
+
+Para incluir o CEST de uma planilha importada antes dessa correção, leia o
+arquivo novamente, confira o campo na prévia e aplique a atualização.
+No catálogo, o campo aparece nos detalhes do produto em **Todos os dados técnicos**.
 
 O modelo público contém apenas os cabeçalhos, sem produtos do arquivo original.
 Para regenerá-lo: `python scripts/build_technical_sheet_template.py`.

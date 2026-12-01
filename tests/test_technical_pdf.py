@@ -11,6 +11,7 @@ def test_pdf_groups_all_worksheet_fields_and_preserves_distinct_values():
     product = {"Codigo": "1578", "CodigoInmetro": "004696/2019", "VendaMes": 33324,
                "CODAUXILIAR": "7891234567890", "Campo zero": 0, "Outro zero": 0}
     specs = " | ".join([
+        "CEST: 0090100",
         "Pot\u00eancia (W): 9", "POT\u00caNCIA(W): 9 W", "Temperatura de cor (K): 6500", "TEMP.COR(K): 6500 K",
         "Tens\u00e3o (V): BIVOLT", "TENS\u00c3O(V): 100-240V", "Fluxo luminoso (lm): 810", "Base: E27", "IRC: >80",
         "Garantia: 12 MESES", "Garantia: 2 anos", "Produto - Largura (cm): 6", "Produto - Peso l\u00edquido (kg): 0.037",
@@ -24,6 +25,7 @@ def test_pdf_groups_all_worksheet_fields_and_preserves_distinct_values():
     assert result["featured"][0] == ("Pot\u00eancia", "9 W")
     assert ("Tens\u00e3o", "BIVOLT / 100-240V") in result["featured"]
     sections = dict(result["sections"])
+    assert ("CEST", "0090100") in sections["Dados t\u00e9cnicos"]
     assert ("Garantia", "12 MESES / 2 anos") in sections["Dados t\u00e9cnicos"]
     assert ("Largura (cm)", "6") in sections["Medidas do produto"]
     assert ("Peso bruto (kg)", "0.043") in sections["Embalagem"]

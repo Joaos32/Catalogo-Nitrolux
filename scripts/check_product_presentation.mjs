@@ -140,6 +140,7 @@ console.log("PASS: Inmetro worksheet value, aliases, missing codes, leading zero
 
 
 const longSheet = lib.getTechnicalPresentation([
+  "CEST: 0090100",
   "Pot\u00eancia (W): 9W", "POT\u00caNCIA(W): 9 W", "Temperatura de cor (K): 6500K", "TEMP.COR(K): 6500 K",
   "Tens\u00e3o (V): BIVOLT", "TENS\u00c3O(V): 100-240V", "Fluxo luminoso (lm): 810lm", "Base: E27", "IRC: >80",
   "Vida \u00fatil (horas): 25000", "Garantia: 12 MESES", "Cor: BRANCO", "Material: ABS",
@@ -154,6 +155,8 @@ assert.equal(longSheet.attributes.filter(a => a.label === "Temperatura de cor").
 const beforeGrouping = structuredClone(longSheet.attributes);
 const grouped = lib.groupTechnicalAttributes(longSheet.attributes);
 assert.equal(grouped.featured.length, 6, "keep the overview bounded");
+assert.deepEqual(grouped.sections.find(s => s.id === "technical").attributes.find(a => a.label === "CEST"),
+  {label: "CEST", value: "0090100"}, "show the imported CEST without losing leading zeros");
 assert.equal(grouped.featured.find(a => a.label === "Tens\u00e3o").value, "BIVOLT / 100-240V", "retain distinct voltage information");
 assert.equal(grouped.sections.find(s => s.id === "dimensions").attributes.length, 4);
 assert.ok(grouped.sections.find(s => s.id === "packaging").attributes.some(a => a.label === "Cubagem"));
