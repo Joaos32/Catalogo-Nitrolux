@@ -80,6 +80,11 @@ export default function ProductCard({
         <div className="card-body">
           <h3 title={item.name || "Produto"}>{item.name || "Produto"}</h3>
           {hasProductValue(description) && <p className="description">{description}</p>}
+          {item.inmetroCode && (
+            <p className="product-inmetro">
+              <span>Código Inmetro:</span> <strong>{item.inmetroCode}</strong>
+            </p>
+          )}
           <span className="expand-label">Ver produto e fotos</span>
         </div>
       </Link>

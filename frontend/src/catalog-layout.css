@@ -96,49 +96,6 @@
   flex: 1;
   min-width: 120px;
 }
-.export-menu {
-  position: relative;
-  flex-shrink: 0;
-}
-.export-menu > summary {
-  display: flex;
-  align-items: center;
-  min-height: 44px;
-  list-style: none;
-}
-.export-menu > summary::-webkit-details-marker {
-  display: none;
-}
-.export-menu > summary::after {
-  content: "+";
-  margin-left: 12px;
-}
-.export-menu[open] > summary::after {
-  content: "−";
-}
-.export-menu > .export-panel {
-  position: absolute;
-  z-index: 20;
-  top: calc(100% + 8px);
-  right: 0;
-  width: 340px;
-  max-width: calc(100vw - 32px);
-  margin: 0;
-  padding: 16px;
-  display: grid;
-  gap: 12px;
-  background: #fff;
-  box-shadow: var(--shadow-hero);
-}
-.export-menu .export-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  width: auto;
-}
-.export-menu .export-button {
-  min-height: 44px;
-}
 .export-panel > [role="status"] {
   flex-basis: 100%;
 }
@@ -179,10 +136,6 @@ a.export-button {
 .skip-link:focus {
   transform: none;
   outline: 3px solid #2a6cd7;
-}
-.export-menu > summary:focus-visible {
-  outline: 3px solid var(--catalog-accent, #2a6cd7);
-  outline-offset: 3px;
 }
 .catalog-page :is(.card-hitbox, .brand-tab, .load-more-button, .export-button):focus-visible {
   scroll-margin-block: 130px;
@@ -289,10 +242,6 @@ summary {
   }
   .catalog-summary .result-summary {
     font-size: 12px;
-  }
-  .export-menu > summary {
-    font-size: 12px;
-    padding: 8px 12px;
   }
   .catalog-page .detail-gallery-actions {
     gap: 8px;

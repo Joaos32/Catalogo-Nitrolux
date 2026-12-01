@@ -712,7 +712,7 @@ def test_pdf_uses_bundled_font():
 
 
 def test_catalog_export_technical_sheet_requires_code(monkeypatch):
-    monkeypatch.setattr('catalog.onedrive.list_local_products', lambda: [{'Codigo': '9911'}])
+    monkeypatch.setattr('catalog.onedrive.list_local_products', lambda: [{'Codigo': '9911', 'Categoria': 'LUMINARIA'}])
 
     client = TestClient(app)
     rv = client.get('/catalog/export', params={'format': 'ficha'})

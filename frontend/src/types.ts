@@ -19,6 +19,7 @@ export interface CatalogProduct {
   id: string;
   routeId: string;
   code: string;
+  inmetroCode: string;
   name: string;
   brand: CatalogBrand;
   brandCode: string;

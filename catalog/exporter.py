@@ -9,6 +9,7 @@ import ipaddress
 import json
 import logging
 import mimetypes
+import math
 import os
 from pathlib import Path
 import re
@@ -713,6 +714,121 @@ def _technical_sheet_rows(product: Dict[str, Any], specs: str) -> List[tuple[str
     return [(label, value) for label, value in rows if _stringify(value)]
 
 
+def _technical_document_data(product: Dict[str, Any], specs: str) -> Dict[str, Any]:
+    """Normalize the same worksheet fields shown in the catalog, without losing values."""
+    labels = {
+        "potencia": "Pot\u00eancia", "tensao": "Tens\u00e3o", "temperaturadecor": "Temperatura de cor",
+        "fluxoluminoso": "Fluxo luminoso", "irc": "IRC", "fatordepotencia": "Fator de pot\u00eancia",
+        "protecaoip": "Prote\u00e7\u00e3o IP", "base": "Base", "vidautil": "Vida \u00fatil (horas)",
+        "cor": "Cor", "material": "Material", "garantia": "Garantia", "frequencia": "Frequ\u00eancia",
+        "medidas": "Medidas", "acabamento": "Acabamento", "inmetro": "C\u00f3digo Inmetro",
+        "corrente": "Corrente", "angulo": "\u00c2ngulo de abertura", "vidautill70": "Vida \u00fatil (L70)",
+        "equivincandescente": "Equival\u00eancia incandescente", "dimensaoaprox": "Dimens\u00f5es aproximadas", "peso": "Peso",
+    }
+    aliases = {
+        "fluxoluminosolm": "fluxoluminoso", "tempdecork": "temperaturadecor",
+        "temperaturadecork": "temperaturadecor", "temperaturacor": "temperaturadecor",
+        "fatordepotencia": "fatordepotencia", "fatorpotencia": "fatordepotencia", "fp": "fatordepotencia",
+        "vidautilhoras": "vidautil", "indicedeprotecao": "protecaoip", "indicedeprotecaoip": "protecaoip",
+        "graudeprotecao": "protecaoip", "ip": "protecaoip", "frequenciahz": "frequencia",
+        **{key: "inmetro" for key in ("codigoinmetro", "codigodoinmetro", "codinmetro", "registroinmetro",
+                                       "registrodoinmetro", "numeroregistroinmetro", "numeroderegistroinmetro")},
+    }
+    def key_for(label: str) -> str:
+        key = _canonical_spec_key(label)
+        return aliases.get(key, key)
+
+    def present(value: Any) -> bool:
+        if value is None or isinstance(value, (list, dict)) and not value:
+            return False
+        text = _stringify(value)
+        return bool(text and not re.fullmatch(r"[-\u2010-\u2015*_./\\\s]+", text)
+                    and _normalize_text(text) not in {"n/a", "n/d", "null", "undefined", "nao informado", "nao informada", "sem informacao"})
+
+    rows: Dict[str, tuple[str, List[str]]] = {}
+    def add(label: str, value: Any) -> None:
+        if not present(value):
+            return
+        key = key_for(label)
+        if key in {"codigo", "codprod", "cod", "categoria"} or key == "referencia" and _stringify(value) == _stringify(product.get("Codigo")):
+            return
+        value = _stringify(value)
+        unit = {"potenciaw": "W", "tensaov": "V", "fluxoluminosolm": "lm", "tempcork": "K",
+                "tempdecork": "K", "temperaturadecork": "K"}.get(_normalize_lookup_key(label))
+        if unit and re.fullmatch(r"\d+(?:[.,]\d+)?(?:\s*[-/]\s*\d+(?:[.,]\d+)?)*", value):
+            value += f" {unit}"
+        label = labels.get(key, label)
+        if key not in rows:
+            rows[key] = (label, [])
+        value_key = re.sub(r"\s+", "", _normalize_text(value))
+        if not any(re.sub(r"\s+", "", _normalize_text(previous)) == value_key for previous in rows[key][1]):
+            rows[key][1].append(value)
+
+    # A dedicated current registration takes precedence over older free text.
+    direct_inmetro = next((_stringify(value) for label, value in product.items()
+                           if key_for(label) == "inmetro" and not isinstance(value, (bool, list, dict)) and present(value)
+                           and not (isinstance(value, (int, float)) and not math.isfinite(value))), "")
+    notes = []
+    for part in re.split(r"[|;\\\r\n]+", str(specs or "")):
+        match = re.match(r"^([^:]{1,120}):\s*(.*)$", part.strip())
+        if match:
+            if key_for(match[1]) != "inmetro" or not direct_inmetro:
+                add(match[1].strip(), match[2].strip())
+        elif present(part) and part.strip() not in notes:
+            notes.append(part.strip())
+    for label, value in product.items():
+        if key_for(label) in labels and key_for(label) != "inmetro":
+            add(label, value)
+    if direct_inmetro:
+        rows["inmetro"] = (labels["inmetro"], [direct_inmetro])
+    for label, value in _technical_sheet_rows(product, specs):
+        key = key_for(label)
+        if key in rows or key in {"peso", "medidas"} or key == "acabamento" and "cor" in rows:
+            continue
+        add(label, value)
+
+    sections: Dict[str, List[tuple[str, str]]] = {
+        "Dados t\u00e9cnicos": [], "Medidas do produto": [], "Embalagem": [], "Caixa master": [], "C\u00f3digos de barras": [],
+    }
+    featured_keys = []
+    for key in ("potencia", "temperaturadecor", "tensao", "fluxoluminoso", "base", "protecaoip", "irc", "cor", "material", "garantia"):
+        if key in rows and len(featured_keys) < 6:
+            featured_keys.append(key)
+    featured = [(rows[key][0], " / ".join(rows[key][1])) for key in featured_keys]
+    inmetro = " / ".join(rows.get("inmetro", ("", []))[1])
+    for key, (label, values) in rows.items():
+        if key == "inmetro":
+            continue
+        title = "Caixa master" if key.startswith("caixamaster") else (
+            "Embalagem" if key.startswith("embalagem") or key == "cubagem" else (
+                "Medidas do produto" if key.startswith("produto") or re.match(r"^(dimens|medidas|diametro|largura|altura|comprimento|peso)", key) else (
+                    "C\u00f3digos de barras" if re.search(r"(?:ean|dun)$", key) or "barras" in key else "Dados t\u00e9cnicos")))
+        # Featured values already have a dedicated display on the first page.
+        if key not in featured_keys:
+            sections[title].append((re.sub(r"^(Produto|Embalagem|Caixa master)\s*-\s*", "", label, flags=re.I), " / ".join(values)))
+
+    ignored = {_normalize_lookup_key(key) for key in (
+        "Codigo", "CODPROD", "Nome", "Descricao", "Categoria", "Especificacoes", "INFORMACOESTECNICAS",
+        "CODMARCA", "CODEPTO", "CODSEC", "URLFoto", "FotoBranco", "FotoAmbient", "FotoMedidas", "image", "imagem", "foto", "url",
+    )}
+    extras = []
+    for label, value in _product_attributes(product):
+        key = _normalize_lookup_key(label)
+        if key in ignored or re.fullmatch(r"vendames\d*", key) or key_for(label) in rows or not present(value):
+            continue
+        display_label = {"CODAUXILIAR": "C\u00f3digo de barras", "NBM": "NCM", "PERCIPIVENDA": "IPI"}.get(label, label)
+        target = sections["C\u00f3digos de barras"] if label == "CODAUXILIAR" else extras
+        duplicate = any(previous == _stringify(value) and (target is not extras or previous_label == display_label)
+                        for previous_label, previous in target)
+        if not duplicate:
+            target.append((display_label, _stringify(value)))
+    if extras:
+        sections["Outras informa\u00e7\u00f5es"] = extras
+    if notes:
+        sections["Informa\u00e7\u00f5es complementares"] = [("", note) for note in notes]
+    return {"featured": featured, "inmetro": inmetro, "sections": [(title, values) for title, values in sections.items() if values]}
+
+
 def _draw_dotted_row(
     draw: ImageDraw.ImageDraw,
     *,
@@ -958,248 +1074,224 @@ def _open_image_for_export(url: str) -> Image.Image | None:
 
 
 def _build_product_pdf_pages(product: Dict[str, Any]) -> List[Image.Image]:
-    brand_font = _load_font(46, bold=True)
-    document_font = _load_font(32, bold=True)
-    title_font = _load_font(40, bold=True)
-    section_font = _load_font(24, bold=True)
-    body_font = _load_font(20)
-    small_font = _load_font(16)
-    tiny_font = _load_font(12, bold=True)
-    table_font = _load_font(17)
-    table_value_font = _load_font(17, bold=True)
-    footer_font = _load_font(15)
+    """Render a compact overview and complete, paginated sections for printing."""
     code = _stringify(product.get("Codigo"))
     name = _stringify(product.get("Nome")) or f"Produto {code}"
-    category = _stringify(product.get("Categoria")) or "PRODUTO"
-    description = _stringify(product.get("Descricao")) or _stringify(product.get("Categoria")) or "Produto para catálogo técnico."
-    specs = _stringify(product.get("Especificacoes")) or "Sem especificações cadastradas."
-    brand_code = _stringify(product.get("CODMARCA"))
-    brand_name = "PIENZA" if brand_code in {"2", "2.0"} else "NITROLUX"
-    brand_site = "pienza.com.br" if brand_name == "PIENZA" else "nitrolux.com.br"
-    accent = "#b8892f" if brand_name == "PIENZA" else "#0f5da8"
-    dark = "#172234"
-    muted = "#667085"
-    border = "#d9e2ec"
-    footer_text = f"{brand_site} | Ficha técnica gerada pelo Catálogo"
-
-    photo_map: Dict[str, Image.Image] = {}
-    for label, key in PHOTO_FIELDS:
-        url = _stringify(product.get(key))
-        if url:
-            image = _open_image_for_export(url)
-            if image is not None:
-                photo_map[key] = image
-    if "URLFoto" not in photo_map:
-        for reference in _photo_references(product):
-            image = _open_image_for_export(reference["url"])
-            if image is not None:
-                photo_map["URLFoto"] = image
-                break
-
-    product_image = photo_map.get("FotoBranco") or photo_map.get("URLFoto") or photo_map.get("FotoAmbient")
-    ambient_image = photo_map.get("FotoAmbient") or photo_map.get("URLFoto") or photo_map.get("FotoBranco")
-    measures_image = photo_map.get("FotoMedidas")
-    technical_rows = _technical_sheet_rows(product, specs)
-
-    quick_lookup = _spec_lookup(product, specs)
-    power = _pick_spec_value(quick_lookup, ("potencia", "potencia(w)", "watt", "watts")) or _regex_value(specs, (r"\b\d+(?:[.,]\d+)?\s*W(?:/M)?\b",))
-    voltage = _pick_spec_value(quick_lookup, ("tensao", "tensao(v)", "voltagem")) or _regex_value(specs, (r"\b(?:AC|DC)?\s*\d+(?:[.,]\d+)?(?:\s*[-/]\s*\d+(?:[.,]\d+)?)?\s*V\b", r"\bBIVOLT\b"))
-    protection = _pick_spec_value(quick_lookup, ("indice de protecao", "grau de protecao", "ip")) or _regex_value(specs, (r"\bIP\s*\d{2}\b",))
-    base = _pick_spec_value(quick_lookup, ("base", "soquete", "bocal")) or _regex_value(specs, (r"\b(?:E27/E40|E27/40|E27|E14|E40|GU10|G9X\d+|G9|G13)\b",))
-    color_temp = _pick_spec_value(quick_lookup, ("temperatura de cor", "temp. cor(k)", "cct")) or _regex_value(specs, (r"\b\d{4,5}\s*K\b",))
-    finish = _pick_spec_value(quick_lookup, ("acabamento", "cor", "cores disponiveis"))
-    material = _pick_spec_value(quick_lookup, ("material", "materia prima"))
-    dimensions = _pick_spec_value(quick_lookup, ("dimensoes", "dimensao", "medidas"))
-
-    highlight_candidates = [
-        ("Potência", power),
-        ("Tensão", voltage),
-        ("Temperatura", color_temp),
-        ("Proteção", protection),
-        ("Base", base),
-        ("Material", material),
-        ("Acabamento", finish),
-        ("Medidas", dimensions),
-        ("Embalagem", _stringify(product.get("EMBALAGEM"))),
-        ("NCM", _stringify(product.get("NBM"))),
-        ("Categoria", category),
-        ("Código", code),
-    ]
-    highlights: List[tuple[str, str]] = []
-    seen_highlights: set[str] = set()
-    for label, value in highlight_candidates:
-        value = _stringify(value)
-        if not value:
-            continue
-        normalized_label = _normalize_lookup_key(label)
-        if normalized_label in seen_highlights:
-            continue
-        highlights.append((label, value))
-        seen_highlights.add(normalized_label)
-        if len(highlights) == 4:
-            break
-
-    enriched_rows = list(technical_rows)
-    seen_rows = {_canonical_spec_key(label) for label, _ in enriched_rows}
-    for label, value in _parse_specs_pairs(specs):
-        normalized_label = _canonical_spec_key(label)
-        if normalized_label in {"codigo", "cod"} or normalized_label in seen_rows:
-            continue
-        enriched_rows.append((label, value))
-        seen_rows.add(normalized_label)
-    for label, key in (
-        ("Código de barras", "CODAUXILIAR"),
-        ("NCM", "NBM"),
-        ("IPI", "PERCIPIVENDA"),
-        ("Categoria", "Categoria"),
-    ):
-        value = _stringify(product.get(key))
-        normalized_label = _canonical_spec_key(label)
-        if value and normalized_label not in seen_rows:
-            enriched_rows.append((label, value))
-            seen_rows.add(normalized_label)
-
+    category = _stringify(product.get("Categoria"))
+    specs = _stringify(product.get("Especificacoes") or product.get("INFORMACOESTECNICAS"))
+    document = _technical_document_data(product, specs)
+    pienza = _stringify(product.get("CODMARCA")) in {"2", "2.0"}
+    brand = "PIENZA" if pienza else "NITROLUX"
+    site = "pienza.com.br" if pienza else "nitrolux.com.br"
+    accent = "#76501d" if pienza else "#285b9d"
+    ink, muted, border = "#172234", "#526176", "#d9e2ec"
+    fonts = {"brand": _load_font(40, bold=True), "title": _load_font(30, bold=True),
+             "section": _load_font(21, bold=True), "label": _load_font(16),
+             "value": _load_font(17, bold=True), "body": _load_font(19), "footer": _load_font(14)}
+    sections = [(title, list(rows)) for title, rows in document["sections"]]
     pages: List[Image.Image] = []
-    page = Image.new("RGB", PAGE_SIZE, "#f5f7fa")
+    photo_cache: Dict[str, Image.Image | None] = {}
+    page = Image.new("RGB", PAGE_SIZE, "white")
     draw = ImageDraw.Draw(page)
+    placements: list[tuple[Image.Image, tuple[int, int, int, int]]] = []
+    bottom, column_width = 1624, 528
+    column, y, column_start = 0, 0, 0
 
-    draw.rectangle((0, 0, PAGE_SIZE[0], 18), fill=accent)
-    draw.rectangle((0, 18, PAGE_SIZE[0], 152), fill="#ffffff")
-    draw.text((72, 58), brand_name, fill=dark, font=brand_font)
-    draw.text((760, 52), "FICHA TÉCNICA", fill=dark, font=document_font)
-    draw.text((762, 94), f"Código {code or '-'}", fill=muted, font=body_font)
-    draw.line((72, 152, 1168, 152), fill=border, width=2)
+    def lines(text: str, font: ImageFont.ImageFont, width: int) -> List[str]:
+        result = []
+        for line in _wrap_text(draw, text, font, width):
+            if _measure_text(draw, line, font)[0] <= width:
+                result.append(line)
+                continue
+            current = ""
+            for index, character in enumerate(line):
+                if index % 256 == 0:
+                    check_export_budget()
+                if current and _measure_text(draw, current + character, font)[0] > width:
+                    result.append(current)
+                    current = ""
+                current += character
+            result.append(current)
+        return result or [""]
 
-    left_x = 72
-    right_x = 660
-    top_y = 194
+    def header() -> None:
+        draw.rectangle((0, 0, PAGE_SIZE[0], 10), fill=accent)
+        draw.text((72, 42), brand, fill=accent, font=fonts["brand"])
+        draw.text((880, 42), "Ficha t\u00e9cnica", fill=ink, font=fonts["title"])
+        draw.text((880, 92), f"C\u00f3digo {code}", fill=muted, font=fonts["body"])
+        draw.line((72, 135, 1168, 135), fill=border, width=2)
 
-    _rounded_box(draw, (left_x, top_y, 600, 760), fill="#ffffff", outline=border, radius=24, width=2)
-    if product_image is not None:
-        _paste_fitted_image(page, product_image, (104, top_y + 34, 568, 724), background="#ffffff")
-    else:
-        draw.rectangle((134, 360, 538, 596), fill="#f7f8fa", outline=border, width=2)
-        draw.text((276, 462), "SEM FOTO", fill=muted, font=section_font)
-
-    draw.text((right_x, top_y), category.upper(), fill=accent, font=_load_font(18, bold=True))
-    title_y = top_y + 38
-    product_title_font = _fit_title_font(draw, name.upper(), 500, 40)
-    title_lines = _wrap_text(draw, name.upper(), product_title_font, 500)[:4]
-    for line in title_lines:
-        draw.text((right_x, title_y), line, fill=dark, font=product_title_font)
-        title_y += _measure_text(draw, "Ag", product_title_font)[1] + 10
-
-    code_label = f"COD. {code or '-'}"
-    code_width, code_height = _measure_text(draw, code_label, _load_font(22, bold=True))
-    draw.rounded_rectangle(
-        (right_x, title_y + 12, right_x + code_width + 28, title_y + code_height + 32),
-        radius=8,
-        fill=accent,
-    )
-    draw.text((right_x + 14, title_y + 20), code_label, fill="#ffffff", font=_load_font(22, bold=True))
-
-    summary_y = title_y + 86
-    draw.text((right_x, summary_y), "Resumo do produto", fill=dark, font=section_font)
-    desc_y = summary_y + 42
-    desc_y = _draw_wrapped_text(draw, text=description, font=body_font, x=right_x, y=desc_y, max_width=500, fill="#344054", line_spacing=8)
-    if material or finish:
-        meta = " | ".join(value for value in (material, finish) if value)
-        _draw_wrapped_text(draw, text=meta, font=small_font, x=right_x, y=desc_y + 16, max_width=500, fill=muted, line_spacing=6)
-
-    card_y = 812
-    card_gap = 18
-    card_width = (PAGE_SIZE[0] - 144 - card_gap * 3) // 4
-    for index, (label, value) in enumerate(highlights):
-        card_left = 72 + index * (card_width + card_gap)
-        _draw_metric_card(
-            draw,
-            box=(card_left, card_y, card_left + card_width, card_y + 118),
-            label=label,
-            value=value,
-            label_font=tiny_font,
-            value_font=_load_font(22, bold=True),
-        )
-
-    table_box = (72, 982, 738, 1570)
-    _rounded_box(draw, table_box, fill="#ffffff", outline=border, radius=24, width=2)
-    draw.text((104, 1014), "Informações técnicas", fill=dark, font=section_font)
-    row_y = 1068
-    table_rows = enriched_rows or [("Especificações", specs)]
-    for index, (label, value) in enumerate(table_rows[:14]):
-        row_fill = "#f8fafc" if index % 2 == 0 else "#ffffff"
-        draw.rectangle((104, row_y - 8, 706, row_y + 34), fill=row_fill)
-        draw.text((124, row_y), label, fill="#475467", font=table_font)
-        value_lines = _wrap_text(draw, value, table_value_font, 276)[:2]
-        value_y = row_y
-        for line in value_lines:
-            draw.text((420, value_y), line, fill=dark, font=table_value_font)
-            value_y += 21
-        row_y += 44 if len(value_lines) <= 1 else 62
-        if row_y > 1518:
-            break
-
-    gallery_box = (778, 982, 1168, 1570)
-    _rounded_box(draw, gallery_box, fill="#ffffff", outline=border, radius=24, width=2)
-    draw.text((810, 1014), "Imagens de apoio", fill=dark, font=section_font)
-    image_slots = [
-        ("Ambientada", ambient_image),
-        ("Medidas", measures_image),
-    ]
-    slot_y = 1068
-    for label, image in image_slots:
-        draw.text((810, slot_y), label, fill="#475467", font=small_font)
-        if image is not None:
-            _paste_fitted_image(page, image, (810, slot_y + 30, 1136, slot_y + 218), background="#ffffff")
-        else:
-            draw.rounded_rectangle((810, slot_y + 30, 1136, slot_y + 218), radius=16, fill="#f8fafc", outline=border, width=2)
-            draw.text((916, slot_y + 108), "Não informado", fill=muted, font=small_font)
-        slot_y += 246
-
-    draw.rectangle((0, 1660, PAGE_SIZE[0], PAGE_SIZE[1]), fill=dark)
-    draw.text((72, 1692), footer_text, fill="#ffffff", font=footer_font)
-    disclaimer = "Dados sujeitos à conferência conforme cadastro e lote do produto."
-    disclaimer_width, _ = _measure_text(draw, disclaimer, footer_font)
-    draw.text((PAGE_SIZE[0] - 72 - disclaimer_width, 1692), disclaimer, fill="#cbd5e1", font=footer_font)
-    pages.append(
-        _high_resolution_technical_page(
-            page,
-            product_image=product_image,
-            ambient_image=ambient_image,
-            measures_image=measures_image,
-        )
-    )
-
-    remaining_attributes = [
-        (label, value)
-        for label, value in _product_attributes(product)
-        if label not in {"CODPROD", "CODAUXILIAR", "NBM", "PERCIPIVENDA"}
-    ][18:]
-    while remaining_attributes:
-        check_export_budget()
+    def finish() -> None:
         if len(pages) >= positive_limit("CATALOG_EXPORT_MAX_PDF_PAGES", 10):
-            for rendered_page in pages:
-                rendered_page.close()
-            raise ExportLimitError("A ficha técnica excedeu o limite de páginas.")
-        extra_page, extra_draw = _new_pdf_page()
-        header_box = (60, 56, 1180, 196)
-        _rounded_box(extra_draw, header_box, fill="#123f87", radius=30)
-        extra_draw.text((88, 96), f"DETALHES COMPLEMENTARES - PRODUTO {code or '-'}", fill="white", font=title_font)
-        extra_draw.text((88, 136), name, fill="#dbe8ff", font=body_font)
-        consumed = _draw_attribute_grid(
-            extra_draw,
-            attributes=remaining_attributes,
-            box=(60, 236, 1180, 1648),
-            columns=2,
-            section_font=section_font,
-            label_font=tiny_font,
-            value_font=small_font,
-            title="ATRIBUTOS ADICIONAIS",
-        )
-        extra_draw.text((60, 1688), footer_text, fill="#6d82a6", font=footer_font)
-        pages.append(_high_resolution_technical_page(extra_page))
-        remaining_attributes = remaining_attributes[consumed:]
+            raise ExportLimitError("A ficha t\u00e9cnica excedeu o limite de p\u00e1ginas.")
+        check_export_budget()
+        draw.line((72, 1660, 1168, 1660), fill=border, width=2)
+        draw.text((72, 1680), f"{site} | Ficha t\u00e9cnica", fill=muted, font=fonts["footer"])
+        draw.text((1080, 1680), f"P\u00e1g. {len(pages) + 1}", fill=muted, font=fonts["footer"])
+        high = _high_resolution_technical_page(page)
+        for image, box in placements:
+            _paste_fitted_image(high, image, tuple(value * TECHNICAL_SHEET_SCALE for value in box), background="white")
+        pages.append(high)
+        page.close()
 
-    return pages
+    def advance() -> None:
+        nonlocal column, y, column_start, page, draw, placements
+        if column == 0:
+            column = 1
+            y = column_start
+        else:
+            finish()
+            page = Image.new("RGB", PAGE_SIZE, "white")
+            draw = ImageDraw.Draw(page)
+            placements = []
+            header()
+            column = 0
+            y = column_start = 176
+
+    def heading(title: str, continued: bool = False) -> None:
+        nonlocal y
+        if bottom - y < 100:
+            advance()
+        x = 72 + column * 568
+        title_lines = lines(title + (" (continua\u00e7\u00e3o)" if continued else ""), fonts["section"], column_width)
+        for line in title_lines:
+            draw.text((x, y), line, fill=accent, font=fonts["section"])
+            y += 29
+        draw.line((x, y + 2, x + column_width, y + 2), fill=border, width=2)
+        y += 15
+
+    try:
+        header()
+        for _, key in PHOTO_FIELDS:
+            url = _stringify(product.get(key))
+            if url and url not in photo_cache:
+                photo_cache[url] = _open_image_for_export(url)
+        candidates = [_stringify(product.get(key)) for key in ("FotoBranco", "URLFoto", "FotoAmbient")
+                      if photo_cache.get(_stringify(product.get(key))) is not None]
+        candidates.sort(key=lambda url: bool(re.search(r"(?:flayer|flyer|banner|promocional)", unquote(url), flags=re.I)))
+        main_url = next(iter(candidates), "")
+        main_image = photo_cache.get(_stringify(main_url))
+        if main_image is not None:
+            box = (80, 170, 390, 458)
+            _paste_fitted_image(page, main_image, box, background="white")
+            placements.append((main_image, box))
+        else:
+            draw.rounded_rectangle((80, 170, 390, 458), radius=12, fill="#f8fafc", outline=border)
+            draw.text((175, 296), "Sem foto", fill=muted, font=fonts["body"])
+        text_y = 170
+        for line in lines(name, fonts["title"], 728)[:3]:
+            draw.text((440, text_y), line, fill=ink, font=fonts["title"])
+            text_y += 40
+        if len(lines(name, fonts["title"], 728)) > 3:
+            sections.insert(0, ("Identifica\u00e7\u00e3o do produto", [("Nome", name)]))
+        if category:
+            category_lines = lines(category, fonts["body"], 728)
+            for line in category_lines[:2]:
+                draw.text((440, text_y + 6), line, fill=muted, font=fonts["body"])
+                text_y += 27
+            if len(category_lines) > 2:
+                sections.insert(0, ("Categoria", [("", category)]))
+        if document["inmetro"]:
+            text_y += 20
+            draw.text((440, text_y), "C\u00f3digo Inmetro", fill=accent, font=fonts["label"])
+            text_y += 25
+            registration_lines = lines(document["inmetro"], fonts["section"], 728)
+            for line in registration_lines[:2]:
+                draw.text((440, text_y), line, fill=accent, font=fonts["section"])
+                text_y += 29
+            if len(registration_lines) > 2:
+                sections.insert(0, ("Registro Inmetro", [("", document["inmetro"])]))
+        description = _stringify(product.get("Descricao"))
+        if description and _normalize_text(description) != _normalize_text(name):
+            text_y += 18
+            description_lines = lines(description, fonts["body"], 728)
+            for line in description_lines[:3]:
+                draw.text((440, text_y), line, fill=muted, font=fonts["body"])
+                text_y += 27
+            if len(description_lines) > 3:
+                sections.insert(0, ("Descri\u00e7\u00e3o completa", [("", description)]))
+
+        support_photos = [(title, key, photo_cache.get(_stringify(product.get(key))))
+                          for title, key in (("Foto ambientada", "FotoAmbient"), ("Desenho de medidas", "FotoMedidas"))
+                          if photo_cache.get(_stringify(product.get(key))) is not None
+                          and _stringify(product.get(key)) != _stringify(main_url)]
+        if support_photos:
+            text_y += 16
+            for index, (title, _, image) in enumerate(support_photos):
+                x = 440 + index * 270
+                draw.text((x, text_y), title, fill=muted, font=fonts["label"])
+                box = (x, text_y + 26, x + 240, text_y + 156)
+                _paste_fitted_image(page, image, box, background="white")
+                placements.append((image, box))
+            text_y += 156
+        y = max(490, text_y + 24)
+        featured = []
+        for label, value in document["featured"]:
+            if len(lines(value, fonts["section"], 320)) <= 3:
+                featured.append((label, value))
+            else:
+                sections.insert(0, ("Dados principais", [(label, value)]))
+        if featured:
+            draw.text((72, y), "Principais caracter\u00edsticas", fill=accent, font=fonts["section"])
+            y += 40
+            for start in range(0, len(featured), 3):
+                row = featured[start:start + 3]
+                value_lines = [lines(value, fonts["section"], 320) for _, value in row]
+                row_height = 39 + max(map(len, value_lines)) * 28
+                for index, ((label, _), wrapped) in enumerate(zip(row, value_lines)):
+                    x = 72 + index * 378
+                    draw.text((x, y), label, fill=muted, font=fonts["label"])
+                    for offset, line in enumerate(wrapped):
+                        draw.text((x, y + 26 + offset * 28), line, fill=ink, font=fonts["section"])
+                    draw.line((x, y + row_height - 7, x + 340, y + row_height - 7), fill=border, width=1)
+                y += row_height + 12
+            y += 22
+        column_start = y
+
+        for title, rows in sections:
+            check_export_budget()
+            prepared = [(lines(label, fonts["label"], 220), lines(value, fonts["value"], 286)) for label, value in rows]
+            section_height = 60 + sum(max(len(label), len(value)) * 25 + 14 for label, value in prepared)
+            if section_height <= bottom - column_start and section_height > bottom - y:
+                advance()
+            heading(title)
+            for label_lines, value_lines in prepared:
+                offset, count = 0, max(len(label_lines), len(value_lines))
+                # Move ordinary rows intact; split only rows taller than a column.
+                row_height = count * 25 + 14
+                if row_height <= bottom - column_start - 65 and row_height > bottom - y:
+                    advance()
+                    heading(title, continued=True)
+                while offset < count:
+                    available = (bottom - y - 14) // 25
+                    if available < 1:
+                        advance()
+                        heading(title, continued=True)
+                        available = (bottom - y - 14) // 25
+                    consumed = min(available, count - offset)
+                    x = 72 + column * 568
+                    for index in range(consumed):
+                        position = offset + index
+                        if position < len(label_lines):
+                            draw.text((x, y + index * 25), label_lines[position], fill=muted, font=fonts["label"])
+                        if position < len(value_lines):
+                            draw.text((x + 238, y + index * 25), value_lines[position], fill=ink, font=fonts["value"])
+                    y += consumed * 25 + 14
+                    draw.line((x, y - 5, x + column_width, y - 5), fill=border, width=1)
+                    offset += consumed
+            y += 22
+
+        finish()
+        return pages
+    except Exception:
+        page.close()
+        for rendered in pages:
+            rendered.close()
+        raise
+    finally:
+        for image in photo_cache.values():
+            if image is not None:
+                image.close()
 
 
 def _build_catalog_pdf_pages(

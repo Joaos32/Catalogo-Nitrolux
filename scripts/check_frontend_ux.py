@@ -25,7 +25,19 @@ INIT = r"""(() => {
     Nome:['Lâmpada LED bulbo 9W','Painel LED quadrado 24W','Refletor externo 50W'][i%3],
     Categoria:['Lâmpadas LED','Painéis LED','Refletores'][i%3],
     Descricao:'Produto de teste para avaliação de layout e navegação.',
-    Especificacoes:'Bivolt | 6500K', CODMARCA:i<70?1:2}));
+    Especificacoes:i===0?[
+      'C\u00f3digo Inmetro: 004696/2019', 'Pot\u00eancia (W): 9W', 'POT\u00caNCIA(W): 9 W',
+      'Temperatura de cor (K): 6500K', 'TEMP.COR(K): 6500 K', 'Tens\u00e3o (V): BIVOLT', 'TENS\u00c3O(V): 100-240V',
+      'Fluxo luminoso (lm): 810lm', 'Base: E27', 'IRC: >80', 'Vida \u00fatil (horas): 25000',
+      'Garantia: 12 MESES', 'Cor: BRANCO', 'Material: ABS', 'Produto - Largura (cm): 6',
+      'Produto - Altura (cm): 10.8', 'Produto - Comprimento (cm): 6', 'Produto - Peso l\u00edquido (kg): 0.037',
+      'Embalagem - Peso bruto (kg): 0.043', 'Embalagem - Altura (cm): 11', 'Embalagem - Largura (cm): 6',
+      'Embalagem - Comprimento (cm): 6', 'Caixa master - Peso bruto (kg): 2.88',
+      'Caixa master - Peso l\u00edquido (kg): 1.78', 'Caixa master - Quantidade de unidades: 50',
+      'Caixa master - Comprimento (cm): 62', 'Caixa master - Largura (cm): 31.5', 'Caixa master - Altura (cm): 12.8',
+      'C\u00f3digo de barras EAN: 7896688160487', 'C\u00f3digo de barras DUN: 78966881604878', 'Cubagem: 0.000396',
+      'CORRENTE: 74mA 127V / 43mA 220V', 'Frequ\u00eancia: 60Hz', 'EQUIV. INCANDESCENTE: 60W'
+    ].join(' | '):'Bivolt | 6500K', CODMARCA:i<70?1:2}));
   const original = window.fetch.bind(window);
   window.fetch = async (input, init) => {
     const u = new URL(typeof input === 'string' ? input : input.url, location.href);
@@ -115,6 +127,9 @@ async def run(port):
         await navigate('/?brand=nitrolux')
         await wait("document.querySelectorAll('.product-card').length===15")
         await check('desktop list has progressive loading',"Boolean(document.querySelector('.load-more-button'))")
+        await check('filled Inmetro code appears in product list',"document.querySelector('.product-card .product-inmetro strong')?.textContent==='004696/2019'")
+        await check('products without Inmetro omit the field',"!document.querySelectorAll('.product-card')[1].querySelector('.product-inmetro')")
+
         while await evaluate("Boolean(document.querySelector('.load-more-button'))"):
             await click('.load-more-button')
         await check('all 70 products reachable without filters',"document.querySelectorAll('.product-card').length===70")
@@ -132,17 +147,52 @@ async def run(port):
         await check('no horizontal overflow at 390px',"document.documentElement.scrollWidth<=innerWidth")
         mobile_first_product = await evaluate("document.querySelector('.product-card').getBoundingClientRect().top")
         await screenshot('frontend-after-mobile.png')
-        await click('.export-menu summary')
-        await check('download disclosure fits viewport',"(() => {const r=document.querySelector('.export-menu .export-panel').getBoundingClientRect();return r.left>=0&&r.right<=innerWidth;})()")
-        await evaluate("[...document.querySelectorAll('.export-menu button')].find(e=>e.textContent==='PDF').click()")
-        await wait("[...document.querySelectorAll('.export-menu button')].every(e=>e.disabled)")
-        await check('downloads locked during pending request',"[...document.querySelectorAll('.export-menu button')].every(e=>e.disabled)")
+        await check('list has no catalog download menu',"!document.querySelector('.export-menu') && !document.querySelector('.catalog-summary .export-panel')")
+        await click('.card-hitbox')
+        await wait("Boolean(document.querySelector('.detail-panel .export-panel'))")
+        await check('Inmetro code is highlighted once in mobile product details',"document.querySelector('.detail-inmetro strong')?.textContent==='004696/2019' && document.querySelector('.detail-meta').textContent.split('004696/2019').length===2")
+
+        await check('mobile overview shows at most six specifications', "document.querySelectorAll('.detail-overview dl > div').length===6")
+        await check('logistics start collapsed', "document.querySelectorAll('.detail-specification-group').length===6 && !document.querySelector('.detail-specification-group[open]')")
+        await check('compact details fit the mobile width', "document.documentElement.scrollWidth<=innerWidth && document.querySelector('.detail-meta').getBoundingClientRect().height<950")
+        await click('[data-section=technical] summary')
+        await check('technical aliases are deduplicated and voltage preserved', "[...document.querySelectorAll('[data-section=technical] dt')].filter(e=>e.textContent==='Pot\u00eancia').length===1 && [...document.querySelectorAll('[data-section=technical] dt')].filter(e=>e.textContent==='Temperatura de cor').length===1 && document.querySelector('[data-section=technical]').textContent.includes('BIVOLT / 100-240V')")
+        await click('[data-section=technical] summary')
+        await click('[data-section=packaging] summary')
+        await check('packaging expands with original values', "document.querySelector('[data-section=packaging]').open && document.querySelector('[data-section=packaging]').textContent.includes('0.000396')")
+        await evaluate("document.querySelector('[data-section=packaging] summary').focus()")
+        await call('Input.dispatchKeyEvent', {'type':'keyDown','key':'Enter','code':'Enter','windowsVirtualKeyCode':13,'text':chr(13),'unmodifiedText':chr(13)})
+        await call('Input.dispatchKeyEvent', {'type':'keyUp','key':'Enter','code':'Enter','windowsVirtualKeyCode':13})
+        await wait("!document.querySelector('[data-section=packaging]').open")
+        await check('accordion supports keyboard toggle', "!document.querySelector('[data-section=packaging]').open")
+        await evaluate("document.activeElement?.blur()")
+        rect = await evaluate("(() => {const r=document.querySelector('.detail-meta').getBoundingClientRect(); return {x:r.x+scrollX,y:r.y+scrollY,width:r.width,height:r.height,scale:1};})()")
+        capture = await call('Page.captureScreenshot', {'format':'png','captureBeyondViewport':True,'clip':rect})
+        (ROOT/'.codex-tmp/frontend-detail-compact-mobile.png').write_bytes(base64.b64decode(capture['data']))
+
+        await call('Emulation.setDeviceMetricsOverride',{'width':320,'height':900,'deviceScaleFactor':1,'mobile':True})
+        await click('[data-section=codes] summary')
+        await check('expanded barcode group fits 320px', "document.documentElement.scrollWidth<=innerWidth && document.querySelector('[data-section=codes]').textContent.includes('78966881604878')")
+        await click('[data-section=codes] summary')
+        await call('Emulation.setDeviceMetricsOverride',{'width':1440,'height':900,'deviceScaleFactor':1,'mobile':False})
+        await evaluate("document.activeElement?.blur()")
+        rect = await evaluate("(() => {const r=document.querySelector('.detail-meta').getBoundingClientRect(); return {x:r.x+scrollX,y:r.y+scrollY,width:r.width,height:r.height,scale:1};})()")
+        capture = await call('Page.captureScreenshot', {'format':'png','captureBeyondViewport':True,'clip':rect})
+        (ROOT/'.codex-tmp/frontend-detail-compact-desktop.png').write_bytes(base64.b64decode(capture['data']))
+        await check('desktop retains the compact grouped layout', "document.querySelectorAll('.detail-overview dl > div').length===6 && !document.querySelector('.detail-specification-group[open]') && document.documentElement.scrollWidth<=innerWidth")
+        await call('Emulation.setDeviceMetricsOverride',{'width':390,'height':844,'deviceScaleFactor':1,'mobile':True})
+        await click('[data-section=downloads] summary')
+        await check('product download panel fits viewport',"(() => {const r=document.querySelector('.detail-panel .export-panel').getBoundingClientRect();return r.left>=0&&r.right<=innerWidth;})()")
+        await evaluate("[...document.querySelectorAll('.detail-panel .export-panel button')].find(e=>e.textContent==='PDF').click()")
+        await wait("[...document.querySelectorAll('.detail-panel .export-panel button')].every(e=>e.disabled)")
+        await check('downloads locked during pending request',"[...document.querySelectorAll('.detail-panel .export-panel button')].every(e=>e.disabled)")
         await wait("document.querySelector('.download-feedback')?.textContent.includes('Não foi possível')")
-        await check('download failure visible and handled',"window.__ux.errors.length===0 && [...document.querySelectorAll('.export-menu button')].every(e=>!e.disabled)")
-        await evaluate("window.__ux.exportOk=true;[...document.querySelectorAll('.export-menu button')].find(e=>e.textContent==='PDF').click()")
+        await check('download failure visible and handled',"window.__ux.errors.length===0 && [...document.querySelectorAll('.detail-panel .export-panel button')].every(e=>!e.disabled)")
+        await evaluate("window.__ux.exportOk=true;[...document.querySelectorAll('.detail-panel .export-panel button')].find(e=>e.textContent==='PDF').click()")
         await wait('window.__ux.exports===1')
         await check('successful export starts browser download',"document.querySelector('.download-feedback').textContent.includes('iniciado')")
-        await click('.export-menu summary')
+        await click('.detail-back')
+        await wait("document.querySelectorAll('.product-card').length===6")
         await click('.load-more-button')
         await click('.load-more-button')
         await evaluate("window.scrollTo(0,1500); window.__returnScroll=scrollY; document.querySelectorAll('.card-hitbox')[4].click()")

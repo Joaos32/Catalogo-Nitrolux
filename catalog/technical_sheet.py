@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections import Counter
 from contextlib import nullcontext
+from decimal import Decimal
 import hashlib
 from io import BytesIO
 import json
@@ -41,6 +42,27 @@ def _text(value: object) -> str:
     if isinstance(value, float) and value.is_integer():
         return str(int(value))
     return str(value).strip()
+
+
+def _nitrolux_cubage(cells: tuple, row_number: int) -> str | None:
+    """Calculate only the template's same-row volume; never evaluate Excel code."""
+    if len(cells) <= 44 or cells[44].data_type != "f":
+        return None
+    formula = re.sub(r"\s+", "", str(cells[44].value or "")).upper()
+    expected = rf"=\$?AE\$?{row_number}\*\$?AF\$?{row_number}\*\$?AG\$?{row_number}/1000000"
+    if not re.fullmatch(expected, formula):
+        return None
+    volume = Decimal(1)
+    for index in (30, 31, 32):
+        cell = cells[index]
+        if cell.data_type != "n" or isinstance(cell.value, bool) or not isinstance(cell.value, (int, float)):
+            return None
+        dimension = Decimal(str(cell.value))
+        if not dimension.is_finite() or dimension < 0:
+            return None
+        volume *= dimension
+    result = format(volume / Decimal(1000000), "f")
+    return result.rstrip("0").rstrip(".") if "." in result else result
 
 
 def _nitrolux_header(values: list[str], row_number: int) -> bool:
@@ -131,7 +153,11 @@ def _read_rows(content: bytes, filename: str, sheet_name: str | None) -> tuple[l
             if not re.fullmatch(r"\d{1,12}", code):
                 issues.append("Informe um código numérico válido, com até 12 dígitos.")
             used_columns = [code_column, *technical_columns]
-            if any(i < len(cells) and cells[i].data_type in {"f", "e"} for i in used_columns):
+            cubage = _nitrolux_cubage(cells, row_number) if nitrolux else None
+            if cubage is not None:
+                padded[44] = cubage
+            if any(i < len(cells) and cells[i].data_type in {"f", "e"}
+                   and not (i == 44 and cubage is not None) for i in used_columns):
                 issues.append("Substitua fórmulas e erros por valores antes de importar.")
             if any(value and (i >= len(header) or not header[i]) for i, value in enumerate(values)):
                 issues.append("Há dados em uma coluna sem cabeçalho.")

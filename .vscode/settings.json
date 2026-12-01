@@ -1,0 +1,33 @@
+{
+  "explorer.sortOrder": "default",
+  "explorer.fileNesting.enabled": true,
+  "explorer.fileNesting.expand": false,
+  "explorer.fileNesting.patterns": {
+    ".env": ".env.local",
+    "package.json": "package-lock.json",
+    "requirements.txt": "requirements-dev.txt, requirements.lock",
+    "template.yaml": "template-media.yaml"
+  },
+  "files.exclude": {
+    "**/__pycache__": true,
+    "**/*.pyc": true,
+    "**/.pytest_cache": true,
+    "**/.pytest_tmp*": true,
+    "**/pytest_tmp*": true,
+    "**/pytest-cache-files-*": true,
+    "**/tmp_pytest_work": true,
+    ".agents": true,
+    ".claude": true,
+    ".codex-tmp": true,
+    ".venv": true,
+    ".vercel": true,
+    ".vscode": true,
+    "edge-profile": true,
+    "edge-profile-2": true,
+    "frontend/dist": true,
+    "frontend/node_modules": true,
+    "logs": true,
+    "skills-lock.json": true,
+    "venv": true
+  }
+}

@@ -107,3 +107,69 @@ assert.equal(lib.normalizeProductCode(NaN),"");
 const runtime=JSON.parse(await readFile(new URL("../reports/catalog_runtime.json",import.meta.url),"utf8")).products;
 assert.equal(lib.deduplicateProducts(runtime).length,runtime.length,"bundled catalog must already be unique");
 console.log("PASS: repeated product codes, complementary photos/specs, preserved sales, distinct codes and stable route IDs");
+
+
+const importedInmetro = lib.normalizeProduct({
+  Codigo: "1234", Nome: "Produto com registro",
+  Especificacoes: "C\u00f3digo Inmetro: 004696/2019 | Pot\u00eancia (W): 12 W",
+}, 0);
+assert.equal(importedInmetro.inmetroCode, "004696/2019", "preserve leading zeros and the slash from the worksheet");
+assert.equal(lib.getTechnicalPresentation(importedInmetro.specs, importedInmetro.code).attributes
+  .filter(a => lib.isInmetroAttribute(a.label)).length, 1);
+for (const label of ["C\u00d3DIGO INMETRO", "CodigoInmetro", "C\u00f3digo do Inmetro", "Registro Inmetro", "INMETRO"]) {
+  const product = lib.normalizeProduct({Codigo: "1234", Nome: "Teste", [label]: " 001234/2025 "}, 0);
+  assert.equal(product.inmetroCode, "001234/2025", "read dedicated field " + label);
+  assert.ok(!product.attributes.some(a => lib.isInmetroAttribute(a.label)), "display the code once in the dedicated field");
+}
+const currentInmetro = lib.normalizeProduct({
+  Codigo: "1234", Nome: "Teste", CodigoInmetro: "000222/2025",
+  Especificacoes: "C\u00f3digo Inmetro: 000111/2024 | Pot\u00eancia: 10 W",
+}, 0);
+assert.equal(currentInmetro.inmetroCode, "000222/2025", "prefer the current dedicated value over older free text");
+for (const absent of [null, undefined, "", " ", "--", "***", "N/A", "N\u00e3o informado", false, {}, []]) {
+  const product = lib.normalizeProduct({Codigo: "1234", Nome: "Sem registro", CodigoInmetro: absent}, 0);
+  assert.equal(product.inmetroCode, "", "do not invent a registration for " + String(absent));
+}
+assert.equal(lib.normalizeProduct({Codigo: "1234", Nome: "Teste", CodigoInmetro: "--",
+  Especificacoes: "Registro Inmetro: 000321/2025"}, 0).inmetroCode, "000321/2025");
+assert.equal(lib.normalizeProduct({Codigo: "1234", Nome: "Teste",
+  Especificacoes: "C\u00f3digo Inmetro: N/A | Pot\u00eancia: 10 W"}, 0).inmetroCode, "");
+assert.equal(lib.normalizeProduct({Codigo: "1234", Nome: "Teste",
+  Especificacoes: "C\u00f3digo Inmetro: 1234"}, 0).inmetroCode, "1234", "the registration is distinct from the product SKU");
+console.log("PASS: Inmetro worksheet value, aliases, missing codes, leading zeros and dedicated-field precedence");
+
+
+const longSheet = lib.getTechnicalPresentation([
+  "Pot\u00eancia (W): 9W", "POT\u00caNCIA(W): 9 W", "Temperatura de cor (K): 6500K", "TEMP.COR(K): 6500 K",
+  "Tens\u00e3o (V): BIVOLT", "TENS\u00c3O(V): 100-240V", "Fluxo luminoso (lm): 810lm", "Base: E27", "IRC: >80",
+  "Vida \u00fatil (horas): 25000", "Garantia: 12 MESES", "Cor: BRANCO", "Material: ABS",
+  "Produto - Largura (cm): 6", "Produto - Altura (cm): 10.8", "Produto - Comprimento (cm): 6",
+  "Produto - Peso l\u00edquido (kg): 0.037", "Embalagem - Peso bruto (kg): 0.043", "Embalagem - Altura (cm): 11",
+  "Caixa master - Quantidade de unidades: 50", "C\u00f3digo de barras EAN: 7896688160487",
+  "C\u00f3digo de barras DUN: 78966881604878", "Cubagem: 0.000396", "C\u00f3digo Inmetro: 004696/2019",
+  "Nota: Conservar em local seco", "Valor desconhecido: 0",
+].join(" | "), "1578");
+assert.equal(longSheet.attributes.filter(a => a.label === "Pot\u00eancia").length, 1, "normalize worksheet and free-text power aliases");
+assert.equal(longSheet.attributes.filter(a => a.label === "Temperatura de cor").length, 1);
+const beforeGrouping = structuredClone(longSheet.attributes);
+const grouped = lib.groupTechnicalAttributes(longSheet.attributes);
+assert.equal(grouped.featured.length, 6, "keep the overview bounded");
+assert.equal(grouped.featured.find(a => a.label === "Tens\u00e3o").value, "BIVOLT / 100-240V", "retain distinct voltage information");
+assert.equal(grouped.sections.find(s => s.id === "dimensions").attributes.length, 4);
+assert.ok(grouped.sections.find(s => s.id === "packaging").attributes.some(a => a.label === "Cubagem"));
+assert.equal(grouped.sections.find(s => s.id === "carton").attributes[0].label, "Quantidade de unidades");
+assert.equal(grouped.sections.find(s => s.id === "codes").attributes.length, 2);
+assert.ok(!grouped.sections.some(s => s.attributes.some(a => lib.isInmetroAttribute(a.label))), "keep Inmetro in its dedicated display");
+assert.deepEqual(longSheet.attributes, beforeGrouping, "grouping must not mutate imported values");
+const retained = grouped.sections.flatMap(s => s.attributes).map(a => a.value).join(" / ");
+for (const a of longSheet.attributes.filter(a => !lib.isInmetroAttribute(a.label))) {
+  assert.ok(retained.includes(a.value), "preserve supplied value " + a.value);
+}
+assert.deepEqual(lib.groupTechnicalAttributes([]), {featured: [], sections: []});
+assert.deepEqual(lib.groupTechnicalAttributes([{label:"Observa\u00e7\u00e3o espec\u00edfica",value:"N\u00e3o molhar"}]).sections[0].attributes,
+  [{label:"Observa\u00e7\u00e3o espec\u00edfica",value:"N\u00e3o molhar"}], "unknown data must remain available");
+console.log("PASS: compact technical overview, worksheet aliases, grouped logistics and preservation of every supplied value");
+
+const numericUnits = lib.getTechnicalPresentation("Pot\u00eancia (W): 9 | Pot\u00eancia: 9W | Temperatura de cor (K): 6500 | Tens\u00e3o (V): 100-240 | Fluxo luminoso (lm): 810", "1578");
+assert.equal(numericUnits.attributes.filter(a => a.label === "Pot\u00eancia").length, 1);
+for (const value of ["9 W", "6500 K", "100-240 V", "810 lm"]) assert.ok(numericUnits.attributes.some(a => a.value === value), "retain the unit explicitly supplied by the worksheet header");

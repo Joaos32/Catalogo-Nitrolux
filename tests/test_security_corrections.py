@@ -147,3 +147,54 @@ def test_vercel_document_headers_match_backend_policy():
         assert headers[name]==SECURITY_HEADERS[name]
     assert "script-src 'self'" in headers["Content-Security-Policy"]
     assert "'unsafe-eval'" not in headers["Content-Security-Policy"]
+
+
+@pytest.mark.parametrize("idle_timeout", [None, "0"])
+def test_representative_without_idle_timeout_stays_signed_in(accounts, monkeypatch, idle_timeout):
+    if idle_timeout is not None:
+        monkeypatch.setenv("CATALOG_REPRESENTATIVE_IDLE_TIMEOUT_MINUTES", idle_timeout)
+    clock = [int(time.time())]
+    monkeypatch.setattr(auth.time, "time", lambda: clock[0])
+    client = TestClient(accounts)
+    token = rep_login(client)
+    claims = auth._decode_representative_token(token)
+    assert claims["exp"] == claims["session_expires_at"]
+
+    # No requests during the idle period, including beyond the old five minutes.
+    for idle_seconds in (31 * 60, 6 * 60 * 60):
+        clock[0] += idle_seconds
+        session = client.get("/auth/representative/session")
+        assert session.json()["authenticated"] is True
+        assert "set-cookie" not in session.headers
+        assert client.cookies.get(auth.REPRESENTATIVE_COOKIE_NAME) == token
+
+    assert client.post("/auth/representative/logout").status_code == 200
+    replay = TestClient(create_app()).get(
+        "/auth/representative/session", headers={"Authorization": "Bearer " + token}
+    )
+    assert replay.json()["authenticated"] is False
+
+
+def test_disabled_idle_timeout_preserves_absolute_expiration(accounts, monkeypatch):
+    monkeypatch.setenv("CATALOG_REPRESENTATIVE_IDLE_TIMEOUT_MINUTES", "0")
+    clock = [int(time.time())]
+    monkeypatch.setattr(auth.time, "time", lambda: clock[0])
+    client = TestClient(accounts)
+    token = rep_login(client)
+    claims = auth._decode_representative_token(token)
+    clock[0] = claims["session_expires_at"] + 1
+    response = client.get("/auth/representative/session", headers={"Authorization": "Bearer " + token})
+    assert response.json()["authenticated"] is False
+
+
+def test_production_admin_cookie_survives_five_minutes(accounts, monkeypatch):
+    config = json.loads((Path(__file__).resolve().parents[1] / "vercel.json").read_text())
+    monkeypatch.setenv("CATALOG_SESSION_MAX_AGE_SECONDS", config["env"]["CATALOG_SESSION_MAX_AGE_SECONDS"])
+    clock = [int(time.time())]
+    monkeypatch.setattr(auth.time, "time", lambda: clock[0])
+    client = TestClient(create_app())
+    admin_login(client)
+    clock[0] += 31 * 60
+    assert client.get("/auth/session").json()["authenticated"] is True
+    assert client.post("/auth/logout").status_code == 200
+    assert client.get("/auth/session").json()["authenticated"] is False

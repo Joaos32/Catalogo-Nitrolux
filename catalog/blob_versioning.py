@@ -5,7 +5,12 @@ https://github.com/vercel/storage/blob/main/packages/blob/src/put-helpers.ts
 Never replace a failed conditional write with an unconditional overwrite.
 """
 
+import logging
+
 import requests
+
+
+logger = logging.getLogger(__name__)
 
 
 class BlobWriteConflictError(ValueError):
@@ -23,10 +28,15 @@ def put_versioned(path: str, content: bytes, *, token: str,
         "x-content-type": "application/json; charset=utf-8",
         "x-add-random-suffix": "0",
         "x-allow-overwrite": "0" if expected_missing else "1",
-        "x-cache-control-max-age": "0",
+        # Blob rejects values below 60, including private session state. Readers
+        # use use_cache=False to fetch current revocations directly from storage.
+        "x-cache-control-max-age": "60",
     }
     if not expected_missing:
-        headers["x-if-match"] = expected_etag
+        # Compressed private GETs return W/"version", while Blob conditional
+        # writes compare "version". Keep the opaque version and strong match:
+        # a stale version must still fail instead of overwriting newer data.
+        headers["x-if-match"] = expected_etag.removeprefix("W/")
     # No automatic retries: a timeout can mean the write already committed.
     response = requests.put(
         "https://vercel.com/api/blob", params={"pathname": path},
@@ -36,6 +46,10 @@ def put_versioned(path: str, content: bytes, *, token: str,
         result = response.json()
         error = result.get("error") or {}
         if response.status_code in {409, 412} or error.get("code") == "precondition_failed":
+            logger.warning(
+                "Private Blob conditional write rejected: status=%s code=%s weak_etag=%s",
+                response.status_code, error.get("code"), bool(expected_etag and expected_etag.startswith("W/")),
+            )
             raise BlobWriteConflictError("Stored data changed; reload and retry")
         # Existing-path creation may be reported as bad_request by Blob.
         if error:

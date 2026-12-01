@@ -280,3 +280,42 @@ def test_download_template_can_be_filled_without_rearranging_columns(active_cata
     assert preview["rows"][0]["row"] == 4
     assert preview["rows"][0]["code"] == "0012"
     assert preview["rows"][0]["specs"] == "Potência (W): 9 W"
+
+
+@pytest.mark.parametrize("formula", ["=AE4*AF4*AG4/1000000", "= $AE$4 * $AF$4 * $AG$4 / 1000000"])
+def test_nitrolux_inmetro_import_with_template_cubage(active_catalog, formula):
+    content = nitrolux_excel({"B4": 1234, "G4": "004696/2019", "M4": "12 W",
+                             "AE4": 12, "AF4": 6, "AG4": 5.5, "AS4": formula})
+    client = TestClient(app)
+    preview = post(client, "preview", content).json()
+    assert preview["invalid_count"] == 0
+    assert preview["updated_count"] == 1
+    assert "Cubagem: 0.000396" in preview["rows"][0]["specs"]
+    assert "=" not in preview["rows"][0]["specs"]
+    assert post(client, "import", content, preview_key=preview["preview_key"]).status_code == 200
+    saved = erp_catalog.load_erp_index()["1234"]
+    assert "C\u00f3digo Inmetro: 004696/2019" in saved["Especificacoes"]
+    assert "Cubagem: 0.000396" in saved["Especificacoes"]
+
+
+@pytest.mark.parametrize("values", [
+    {"AS4": "=AE5*AF5*AG5/1000000"},
+    {"AS4": "=SUM(AE4:AG4)/1000000"},
+    {"AS4": "=AE4*AF4*AG4/1000000+1"},
+    {"AE4": "=6+6"}, {"AE4": "#VALUE!"}, {"AE4": "12"},
+    {"AE4": None}, {"AE4": -12}, {"AE4": True},
+])
+def test_nitrolux_cubage_does_not_accept_other_formulas_or_invalid_inputs(active_catalog, values):
+    cells = {"B4": 1234, "G4": "004696/2019", "AE4": 12, "AF4": 6, "AG4": 5.5,
+             "AS4": "=AE4*AF4*AG4/1000000", **values}
+    preview = read_technical_sheet(nitrolux_excel(cells), "dados.xlsx")
+    assert preview["invalid_count"] == 1
+    assert preview["updated_count"] == 0
+
+
+def test_nitrolux_zero_cubage_remains_a_value(active_catalog):
+    content = nitrolux_excel({"B4": 1234, "G4": "004696/2019", "AE4": 0, "AF4": 6, "AG4": 5.5,
+                             "AS4": "=AE4*AF4*AG4/1000000"})
+    preview = read_technical_sheet(content, "dados.xlsx")
+    assert preview["invalid_count"] == 0
+    assert "Cubagem: 0" in preview["rows"][0]["specs"]

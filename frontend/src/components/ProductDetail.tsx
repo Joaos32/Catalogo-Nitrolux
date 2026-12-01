@@ -4,15 +4,16 @@ import { useDownloadAction } from "../lib/use-download-action";
 import DownloadFeedback from "./DownloadFeedback";
 
 import ExportActions from "./ExportActions";
-import type { CatalogExportFormat, CatalogProduct, GalleryEntry, ProductPhotos } from "../types";
+import type { CatalogExportFormat, CatalogProduct, GalleryEntry, ProductAttribute, ProductPhotos } from "../types";
 import { DETAIL_FALLBACK_IMAGE, THUMB_FALLBACK_IMAGE, setFallbackImage } from "../lib/catalog-core";
-import { downloadImageFile, optimizeCatalogImageUrl } from "../lib/catalog-api";
+import { downloadImageFile, downloadProductPhotosZip, optimizeCatalogImageUrl } from "../lib/catalog-api";
 import {
   buildGalleryEntries,
   findPreferredGalleryIndex,
   getPrimaryProductImage,
   getTechnicalPresentation,
   hasProductValue,
+  groupTechnicalAttributes,
 } from "../lib/catalog-products";
 
 interface ProductDetailProps {
@@ -34,11 +35,24 @@ const ATTRIBUTE_LABEL_MAP: Record<string, string> = {
 function getAttributeDisplayLabel(label: string): string {
   const normalized = String(label || "")
     .normalize("NFD")
-    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/[̀-ͯ]/g, "")
     .replace(/[^a-z0-9]+/gi, "")
     .trim()
     .toUpperCase();
   return ATTRIBUTE_LABEL_MAP[normalized] || label;
+}
+
+function TechnicalValues({ attributes }: { attributes: ProductAttribute[] }): JSX.Element {
+  return (
+    <dl className="detail-technical-grid">
+      {attributes.map((attribute) => (
+        <div key={attribute.label}>
+          <dt>{attribute.label}</dt>
+          <dd>{attribute.value}</dd>
+        </div>
+      ))}
+    </dl>
+  );
 }
 
 export default function ProductDetail({
@@ -60,8 +74,8 @@ export default function ProductDetail({
     getPrimaryProductImage(photos, item.cover)
   );
   const technical = getTechnicalPresentation(item.specs, item.code);
+  const grouped = groupTechnicalAttributes(technical.attributes);
   const attributes = item.attributes.filter((attribute) => hasProductValue(attribute.value));
-  const hasTechnical = technical.attributes.length > 0 || technical.notes.length > 0;
   const galleryResetKey = gallery.map((entry) => entry.key || entry.url || entry.label).join("|");
   const currentIndex =
     activeIndex >= 0 && activeIndex < gallery.length ? activeIndex : preferredGalleryIndex;
@@ -150,7 +164,7 @@ export default function ProductDetail({
                 type="button"
                 className="detail-action-button is-secondary"
                 disabled={!hasAnyDownloadablePhoto || download.pending !== null}
-                onClick={() => void download.run("ZIP de fotos", () => onExport("zip"))}
+                onClick={() => void download.run("ZIP de fotos", () => downloadProductPhotosZip(item.code, gallery))}
               >
                 Baixar todas em ZIP
               </button>
@@ -158,7 +172,7 @@ export default function ProductDetail({
           </section>
         </div>
 
-        <aside className="detail-meta">
+        <aside className="detail-meta" key={item.routeId}>
           <header className="detail-product-heading">
             <span className="detail-eyebrow">Informações do produto</span>
             <h2 ref={headingRef} tabIndex={-1}>
@@ -174,6 +188,11 @@ export default function ProductDetail({
                 <span className="detail-tag detail-tag-category">{item.category}</span>
               )}
             </div>
+            {item.inmetroCode && (
+              <p className="product-inmetro detail-inmetro">
+                <span>Código Inmetro:</span> <strong>{item.inmetroCode}</strong>
+              </p>
+            )}
           </header>
 
           <div className="detail-information">
@@ -183,58 +202,49 @@ export default function ProductDetail({
                 <p>{item.description}</p>
               </section>
             )}
-            {hasTechnical && (
-              <section className="detail-information-block detail-information-technical">
-                <h3>Especificações técnicas</h3>
-                {technical.attributes.length > 0 && (
-                  <dl className="detail-technical-grid">
-                    {technical.attributes.map((attribute) => (
-                      <div key={`${attribute.label}-${attribute.value}`}>
-                        <dt>{attribute.label}</dt>
-                        <dd>{attribute.value}</dd>
-                      </div>
-                    ))}
-                  </dl>
-                )}
-                {technical.notes.map((note) => (
-                  <p key={note}>{note}</p>
-                ))}
+            {grouped.featured.length > 0 && (
+              <section className="detail-information-block detail-overview" aria-label="Principais características">
+                <h3>Principais características</h3>
+                <TechnicalValues attributes={grouped.featured} />
               </section>
             )}
-            {attributes.length > 0 && (
-              <section
-                className="detail-attributes-section"
-                aria-label="Características do produto"
-              >
-                <div className="detail-section-heading">
-                  <h3>Características</h3>
-                  <span>
-                    {attributes.length} {attributes.length === 1 ? "item" : "itens"}
-                  </span>
-                </div>
-                <dl className="detail-attributes">
-                  {attributes.map((attribute) => (
-                    <div
-                      key={`${attribute.label}-${attribute.value}`}
-                      className="detail-attribute-item"
-                    >
-                      <dt>{getAttributeDisplayLabel(attribute.label)}</dt>
-                      <dd>{attribute.value}</dd>
-                    </div>
-                  ))}
-                </dl>
-              </section>
-            )}
+            <div className="detail-specification-groups">
+              {grouped.sections.map((section) => (
+                <details className="detail-specification-group" key={section.id} data-section={section.id}>
+                  <summary>{section.title}</summary>
+                  <TechnicalValues attributes={section.attributes} />
+                </details>
+              ))}
+              {technical.notes.length > 0 && (
+                <details className="detail-specification-group" data-section="notes">
+                  <summary>Informações complementares</summary>
+                  <div className="detail-specification-notes">
+                    {technical.notes.map((note) => <p key={note}>{note}</p>)}
+                  </div>
+                </details>
+              )}
+              {attributes.length > 0 && (
+                <details className="detail-specification-group" data-section="additional">
+                  <summary>Outras informações do cadastro</summary>
+                  <TechnicalValues attributes={attributes.map((attribute) => ({
+                    ...attribute, label: getAttributeDisplayLabel(attribute.label),
+                  }))} />
+                </details>
+              )}
+            <details className="detail-specification-group detail-download-group" data-section="downloads">
+              <summary>Baixar ficha e arquivos</summary>
+              <ExportActions
+                title="Escolha o formato"
+                onExport={onExport}
+                compact
+                includeTechnicalSheet
+                downloadAction={download}
+              />
+            </details>
+            </div>
           </div>
 
-          <ExportActions
-            title="Baixar este produto"
-            note="Baixe a ficha técnica em PDF ou exporte os dados e fotos do produto."
-            onExport={onExport}
-            compact
-            includeTechnicalSheet
-            downloadAction={download}
-          />
+
         </aside>
       </div>
     </section>

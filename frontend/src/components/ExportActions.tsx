@@ -10,7 +10,6 @@ interface ExportActionsProps {
   disabled?: boolean;
   compact?: boolean;
   includeTechnicalSheet?: boolean;
-  collapsible?: boolean;
   downloadAction?: DownloadAction;
 }
 
@@ -29,7 +28,6 @@ export default function ExportActions({
   disabled = false,
   compact = false,
   includeTechnicalSheet = false,
-  collapsible = false,
   downloadAction,
 }: ExportActionsProps): JSX.Element {
   const localDownload = useDownloadAction();
@@ -38,7 +36,7 @@ export default function ExportActions({
     ? [{ format: "ficha" as CatalogExportFormat, label: "Ficha técnica" }, ...EXPORT_BUTTONS]
     : EXPORT_BUTTONS;
 
-  const panel = (
+  return (
     <section className={`export-panel ${compact ? "is-compact" : ""}`} aria-label={title}>
       <div className="export-copy">
         <strong>{title}</strong>
@@ -60,21 +58,5 @@ export default function ExportActions({
       </div>
       {!downloadAction && <DownloadFeedback feedback={download.feedback} />}
     </section>
-  );
-  return collapsible ? (
-    <details
-      className="export-menu"
-      onKeyDown={(event) => {
-        if (event.key === "Escape") {
-          event.currentTarget.open = false;
-          event.currentTarget.querySelector("summary")?.focus();
-        }
-      }}
-    >
-      <summary className="export-button">Baixar catálogo</summary>
-      {panel}
-    </details>
-  ) : (
-    panel
   );
 }

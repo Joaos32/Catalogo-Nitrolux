@@ -939,7 +939,7 @@ export default function ErpAdminPage(): JSX.Element {
                     placeholder="Nome ou e-mail"
                   />
                 </label>
-                <div className="admin-file-list" role="list">
+                <div className="admin-file-list admin-representative-list" role="list" aria-label="Representantes cadastrados">
                   {filteredRepresentativeUsers.length > 0 ? (
                     filteredRepresentativeUsers.map((user) => {
                       const isSelected = representativeDraft.currentEmail === user.email;
@@ -948,22 +948,24 @@ export default function ErpAdminPage(): JSX.Element {
                       return (
                         <article
                           key={`${user.source}-${user.email}`}
-                          className={`admin-file-card ${isSelected ? "is-selected" : ""}`}
+                          className={`admin-file-card admin-representative-card ${isSelected ? "is-selected" : ""}`}
                           role="listitem"
                         >
                           <div className="admin-file-copy">
-                            <div className="admin-file-title-row">
+                            <div className="admin-file-title-row admin-representative-heading">
                               <strong>{user.name}</strong>
                               <span className="admin-inline-chip">
                                 {user.managed ? "Painel" : "Ambiente"}
                               </span>
+                            </div>
+                            <div className="admin-file-title-row admin-representative-badges">
                               <span className={`chip ${user.is_admin ? "chip-code" : "chip-category"}`}>
                                 {user.is_admin ? "Administrador" : "Usuário normal"}
                               </span>
                               {!user.managed && <span className="chip chip-category">Somente leitura</span>}
                               {user.password_reset_pending && <span className="chip chip-code">Reset pendente</span>}
                             </div>
-                            <span>{user.email}</span>
+                            <span className="admin-representative-email">{user.email}</span>
                             <small>
                               {user.password_reset_pending
                                 ? `Código válido até ${formatDateTime(user.password_reset_expires_at)}`
@@ -972,7 +974,7 @@ export default function ErpAdminPage(): JSX.Element {
                                   : "Configurado por variável de ambiente no servidor."}
                             </small>
                           </div>
-                          <div className="admin-file-actions">
+                          <div className="admin-file-actions admin-representative-actions" role="group" aria-label={`Ações de ${user.name}`}>
                             {user.managed ? (
                               <>
                                 <button

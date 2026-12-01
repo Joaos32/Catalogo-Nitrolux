@@ -219,6 +219,21 @@ O cache atual é um TTL cache em memória, aplicado às consultas remotas. No fr
 └── docs/
 ```
 
+### Organização no VS Code
+
+O Explorer destaca `api/` (entrada Vercel), `catalog/` (backend), `frontend/`,
+`tests/`, `scripts/`, `docs/` e `reports/`. Os arquivos de dependências Python,
+templates AWS e lockfile do npm ficam agrupados junto ao arquivo principal.
+
+Caches, logs, dependências instaladas e pastas locais de ferramentas ficam
+ocultos pelas regras de `files.exclude` em `.vscode/settings.json`. Para
+exibi-los, altere a regra correspondente para `false` nas configurações do
+workspace. Os arquivos continuam disponíveis no disco.
+
+`reports/` também contém dados usados pela aplicação: `catalog_runtime.json`,
+`erp_products.json`, `media_manifest.json` e `technical_specs.txt`, além de
+cadastros locais e cargas do ERP. Preserve essa pasta durante limpezas.
+
 ## Competências demonstradas
 
 Este projeto demonstra experiência prática com:

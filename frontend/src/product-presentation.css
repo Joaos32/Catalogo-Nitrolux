@@ -1,4 +1,22 @@
 /* Product photography and technical information share a clear reading order. */
+.catalog-page .product-inmetro {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+  margin: 10px 0 0;
+  color: var(--catalog-accent);
+  font-size: 12px;
+  line-height: 1.5;
+}
+.product-inmetro strong {
+  overflow-wrap: anywhere;
+}
+.catalog-page .detail-inmetro {
+  padding: 10px 12px;
+  border: 1px solid var(--catalog-line);
+  border-radius: 10px;
+}
+
 .catalog-page .detail-layout {
   grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr);
   align-items: start;
@@ -132,4 +150,75 @@
   .detail-technical-grid {
     column-gap: 12px;
   }
+}
+
+
+/* A short overview, followed by optional product and logistics details. */
+.catalog-page .detail-overview {
+  padding: 0 0 12px;
+  border-bottom: 0;
+}
+.catalog-page .detail-overview h3 {
+  font-size: 14px;
+  letter-spacing: normal;
+  text-transform: none;
+}
+.detail-specification-groups {
+  min-width: 0;
+}
+.detail-specification-group {
+  min-width: 0;
+  border-top: 1px solid var(--catalog-line);
+}
+.detail-specification-group:last-child {
+  border-bottom: 1px solid var(--catalog-line);
+}
+.detail-specification-group > summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  min-height: 48px;
+  padding: 10px 0;
+  box-sizing: border-box;
+  color: var(--catalog-accent);
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.4;
+  cursor: pointer;
+  list-style: none;
+}
+.detail-specification-group > summary::-webkit-details-marker {
+  display: none;
+}
+.detail-specification-group > summary::after {
+  content: "+";
+  flex-shrink: 0;
+  font-size: 20px;
+  font-weight: 400;
+}
+.detail-specification-group[open] > summary::after {
+  content: "\2212";
+}
+.detail-specification-group > summary:hover {
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+.detail-specification-group > summary:focus-visible {
+  outline: 2px solid var(--catalog-accent);
+  outline-offset: 3px;
+  border-radius: 3px;
+}
+.detail-specification-group .detail-technical-grid {
+  margin: 0 0 14px;
+}
+.catalog-page .detail-technical-grid dt {
+  font-size: 12px;
+}
+.catalog-page .detail-technical-grid > div {
+  padding: 8px 0;
+}
+.detail-specification-notes {
+  padding-bottom: 12px;
+  overflow-wrap: anywhere;
 }

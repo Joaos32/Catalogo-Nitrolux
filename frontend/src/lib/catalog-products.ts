@@ -499,6 +499,40 @@ function normalizeFieldKey(value: string): string {
   return normalizeText(value).replace(/[^a-z0-9]/g, "");
 }
 
+const INMETRO_FIELD_KEYS = new Set([
+  "inmetro",
+  "codigoinmetro",
+  "codigodoinmetro",
+  "codinmetro",
+  "registroinmetro",
+  "registrodoinmetro",
+  "numeroregistroinmetro",
+  "numeroderegistroinmetro",
+]);
+
+export function isInmetroAttribute(label: string): boolean {
+  return INMETRO_FIELD_KEYS.has(normalizeFieldKey(label));
+}
+
+function getInmetroCode(item: ProductRecord, specs: string): string {
+  for (const [label, value] of Object.entries(item)) {
+    if (
+      isInmetroAttribute(label) &&
+      (typeof value === "string" || (typeof value === "number" && Number.isFinite(value))) &&
+      hasProductValue(value)
+    ) {
+      return String(value).trim();
+    }
+  }
+  for (const segment of specs.split(/[|;\\\r\n]+/)) {
+    const match = segment.trim().match(/^([^:]{1,80}):\s*(.*)$/);
+    if (match && isInmetroAttribute(match[1]) && hasProductValue(match[2])) {
+      return match[2].trim();
+    }
+  }
+  return "";
+}
+
 function renderAttributeValue(value: unknown): string {
   if (value === null || value === undefined) return "";
   if (typeof value === "string") return value.trim();
@@ -514,7 +548,7 @@ function collectExtraAttributes(item: ProductRecord): ProductAttribute[] {
   const attributes: ProductAttribute[] = [];
 
   for (const [key, rawValue] of Object.entries(item || {})) {
-    if (BASE_PRODUCT_FIELD_KEYS.has(normalizeFieldKey(key))) {
+    if (BASE_PRODUCT_FIELD_KEYS.has(normalizeFieldKey(key)) || isInmetroAttribute(key)) {
       continue;
     }
     const rendered = renderAttributeValue(rawValue);
@@ -574,6 +608,7 @@ export function normalizeProduct(item: ProductRecord, index: number): CatalogPro
     id,
     routeId: toRouteSlug(code, id),
     code,
+    inmetroCode: getInmetroCode(item, specs),
     name: String(getField(item, ["Nome", "Produto", "Name"], `Produto ${index + 1}`)),
     brand,
     brandCode,
@@ -685,6 +720,23 @@ export function buildGalleryEntries(
 }
 
 const TECHNICAL_LABELS: Record<string, string> = {
+  potenciaw: "Pot\u00eancia",
+  tensaov: "Tens\u00e3o",
+  fluxoluminosolm: "Fluxo luminoso",
+  tempcork: "Temperatura de cor",
+  tempcor: "Temperatura de cor",
+  temperaturacor: "Temperatura de cor",
+  fatordepotencia: "Fator de pot\u00eancia",
+  fatorpotencia: "Fator de pot\u00eancia",
+  vidautilhoras: "Vida \u00fatil (horas)",
+  vidautil: "Vida \u00fatil (horas)",
+  indicedeprotecaoip: "Prote\u00e7\u00e3o IP",
+  indicedeprotecao: "Prote\u00e7\u00e3o IP",
+  protecaoip: "Prote\u00e7\u00e3o IP",
+  frequenciahz: "Frequ\u00eancia",
+  frequencia: "Frequ\u00eancia",
+  codbarrasean: "C\u00f3digo de barras EAN",
+  codbarrasdun: "C\u00f3digo de barras DUN",
   codigo: "Código",
   referencia: "Referência",
   dimensoes: "Dimensões",
@@ -704,6 +756,11 @@ const TECHNICAL_LABELS: Record<string, string> = {
   acabamento: "Acabamento",
 };
 
+const explicitUnit: Record<string, string> = {
+  potenciaw: "W", tensaov: "V", fluxoluminosolm: "lm",
+  tempcork: "K", tempdecork: "K", temperaturadecork: "K",
+};
+
 export function getTechnicalPresentation(
   specs: string,
   code: string
@@ -720,14 +777,63 @@ export function getTechnicalPresentation(
       continue;
     }
     const field = normalizeFieldKey(match[1]);
-    const value = match[2].trim();
+    let value = match[2].trim();
+    if (explicitUnit[field] && /^\d+(?:[.,]\d+)?(?:\s*[-/]\s*\d+(?:[.,]\d+)?)*$/.test(value)) {
+      value += ` ${explicitUnit[field]}`;
+    }
     if (!hasProductValue(value)) continue;
     if (["codigo", "codprod", "referencia"].includes(field) && value === code) continue;
-    const label = TECHNICAL_LABELS[field] || match[1].trim();
-    const key = `${normalizeText(label)}:${normalizeText(value)}`;
+    const label = isInmetroAttribute(match[1])
+      ? "Código Inmetro"
+      : TECHNICAL_LABELS[field] || match[1].trim();
+    const key = `${normalizeFieldKey(label)}:${normalizeText(value).replace(/\s+/g, "")}`;
     if (seen.has(key)) continue;
     seen.add(key);
     attributes.push({ label, value });
   }
   return { attributes, notes };
+}
+
+
+export interface TechnicalSection {
+  id: string;
+  title: string;
+  attributes: ProductAttribute[];
+}
+
+/** Keep the overview short while making every supplied value available by topic. */
+export function groupTechnicalAttributes(attributes: ProductAttribute[]): {
+  featured: ProductAttribute[];
+  sections: TechnicalSection[];
+} {
+  const sections: TechnicalSection[] = [
+    { id: "technical", title: "Todos os dados t\u00e9cnicos", attributes: [] },
+    { id: "dimensions", title: "Medidas do produto", attributes: [] },
+    { id: "packaging", title: "Embalagem", attributes: [] },
+    { id: "carton", title: "Caixa master", attributes: [] },
+    { id: "codes", title: "C\u00f3digos de barras", attributes: [] },
+  ];
+  for (const attribute of attributes) {
+    if (isInmetroAttribute(attribute.label)) continue;
+    const key = normalizeFieldKey(attribute.label);
+    const index = key.startsWith("caixamaster") ? 3
+      : key.startsWith("embalagem") || key === "cubagem" ? 2
+      : key.startsWith("produto") || /^(dimens|medidas|diametro|largura|altura|comprimento|peso)/.test(key) ? 1
+      : /(?:ean|dun)$/.test(key) || key.includes("barras") ? 4
+      : 0;
+    const label = attribute.label.replace(/^(Produto|Embalagem|Caixa master)\s*-\s*/i, "");
+    const existing = sections[index].attributes.find((entry) => normalizeFieldKey(entry.label) === normalizeFieldKey(label));
+    if (existing) {
+      // Distinct supplied values (e.g. BIVOLT and 100-240V) must both remain readable.
+      const valueKey = normalizeText(attribute.value).replace(/\s+/g, "");
+      if (!existing.value.split(" / ").some((value) => normalizeText(value).replace(/\s+/g, "") === valueKey)) {
+        existing.value += ` / ${attribute.value}`;
+      }
+    } else {
+      sections[index].attributes.push({ label, value: attribute.value });
+    }
+  }
+  const priority = ["potencia", "temperaturadecor", "tensao", "fluxoluminoso", "base", "protecaoip", "irc", "cor", "material", "garantia"];
+  const featured = priority.flatMap((key) => sections[0].attributes.filter((attribute) => normalizeFieldKey(attribute.label) === key)).slice(0, 6);
+  return { featured, sections: sections.filter((section) => section.attributes.length > 0) };
 }

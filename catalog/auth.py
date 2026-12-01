@@ -434,12 +434,10 @@ def _representative_jwt_secret() -> str:
 
 
 def _representative_jwt_expires_seconds() -> int:
-    configured_idle_minutes = os.getenv("CATALOG_REPRESENTATIVE_IDLE_TIMEOUT_MINUTES", "").strip()
-    minutes = max(
-        int(configured_idle_minutes or load_settings().representative_jwt_expires_minutes),
-        1,
-    )
-    return minutes * 60
+    # Zero (or an unset idle timeout) disables expiration due to inactivity.
+    idle_minutes = int(os.getenv("CATALOG_REPRESENTATIVE_IDLE_TIMEOUT_MINUTES", "").strip() or "0")
+    minutes = idle_minutes if idle_minutes > 0 else load_settings().representative_jwt_expires_minutes
+    return max(minutes, 1) * 60
 
 
 def _sign_representative_token(message: str) -> str:
@@ -603,7 +601,8 @@ def _revoke_request_sessions(request: Request, *, include_admin: bool) -> None:
         try:
             revoke_auth_sessions(sessions)
             return
-        except RegistryWriteConflictError:
+        except RegistryWriteConflictError as exc:
+            logger.warning("Session revocation attempt %d failed: %s", attempt + 1, exc)
             if attempt < 2:
                 continue
         except Exception:

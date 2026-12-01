@@ -61,19 +61,19 @@ def test_legacy_prebuilt_catalog_is_cleaned_on_read(monkeypatch, tmp_path):
 @pytest.mark.parametrize("serverless", [False, True])
 def test_public_catalog_and_exports_share_unique_products(monkeypatch, serverless):
     from catalog import exporter
-    rows = [{"Codigo": "5160"}, {"Codigo": "5160"}, {"Codigo": "5161"}]
+    rows = [{"Codigo": "5160", "Categoria": "TARTARUGA"}, {"Codigo": "5160", "Categoria": "TARTARUGA"}, {"Codigo": "5161", "Categoria": "TARTARUGA"}]
     monkeypatch.setenv("VERCEL", "1" if serverless else "0")
     monkeypatch.setattr(catalog_service, "_build_catalog_products", lambda: rows)
     monkeypatch.setattr(catalog_service, "_cached_catalog_products", lambda: tuple(rows))
     monkeypatch.setattr(catalog_service, "_catalog_cache_refreshed_at", 10**20)
-    expected = [{"Codigo": "5160"}, {"Codigo": "5161"}]
+    expected = [{"Codigo": "5160", "Categoria": "TARTARUGA"}, {"Codigo": "5161", "Categoria": "TARTARUGA"}]
     assert catalog_service.list_catalog_products() == expected
     assert exporter._load_products() == expected
 
 
 def test_sheet_input_is_deduplicated(monkeypatch):
-    monkeypatch.setattr(catalog_service, "fetch_sheet", lambda _: [{"Codigo": "5160"}, {"Codigo": "5160"}])
-    assert catalog_service.fetch_sheet_or_local_products("fixture") == [{"Codigo": "5160"}]
+    monkeypatch.setattr(catalog_service, "fetch_sheet", lambda _: [{"Codigo": "5160", "Categoria": "TARTARUGA"}, {"Codigo": "5160", "Categoria": "TARTARUGA"}])
+    assert catalog_service.fetch_sheet_or_local_products("fixture") == [{"Codigo": "5160", "Categoria": "TARTARUGA"}]
 
 
 def test_runtime_builder_prevents_repeated_rows(monkeypatch, tmp_path):

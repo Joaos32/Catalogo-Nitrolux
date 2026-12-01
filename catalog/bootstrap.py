@@ -128,6 +128,7 @@ def _configure_representative_idle_timeout(app: FastAPI) -> None:
         if (
             claims
             and should_refresh
+            and expires_at < int(claims["session_expires_at"])
             and request.url.path not in logout_paths
             and response.status_code < 400
         ):

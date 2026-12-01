@@ -6,7 +6,7 @@ O cadastro privado de representantes é autoritativo para alterações e exclus�
 
 As sessões possuem identificador aleatório. O logout persiste o SHA-256 desse identificador e sua expiração em `revoked_sessions` no mesmo documento privado, com bloqueio local ou compare-and-swap no provedor. Outros dispositivos permanecem ativos. Atualizações de usuários preservam as revogações. Se não for possível gravar a revogação, o logout retorna 503 e a interface informa o erro. Nenhum token ou cookie é gravado em texto nesse mapa.
 
-Tokens de representantes possuem prazo absoluto de 12 horas, além do prazo de inatividade. A renovação mantém identificador e prazo absoluto. Entradas de revogação expiradas são removidas em novas gravações de logout. Sessões administrativas mantêm o prazo absoluto configurado em `CATALOG_ADMIN_SESSION_ABSOLUTE_MAX_SECONDS`.
+Tokens de representantes possuem prazo absoluto de 12 horas. O logout por inatividade fica desativado com `CATALOG_REPRESENTATIVE_IDLE_TIMEOUT_MINUTES=0`; valores positivos reativam esse prazo em minutos. O cookie administrativo usa `CATALOG_SESSION_MAX_AGE_SECONDS=43200` (12 horas). A renovação mantém identificador e prazo absoluto. Entradas de revogação expiradas são removidas em novas gravações de logout. Sessões administrativas mantêm o prazo absoluto configurado em `CATALOG_ADMIN_SESSION_ABSOLUTE_MAX_SECONDS`.
 
 Validações de autenticação leem o cadastro e as revogações sem cache compartilhado entre requisições. Isso fornece revogação entre instâncias, mas aumenta as leituras do Blob. Um PostgreSQL compartilhado pode reduzir a dependência das cotas do Blob; não foi provisionado um serviço nesta correção. Não reduza a frequência dessas leituras sem definir explicitamente uma janela aceitável de revogação.
 

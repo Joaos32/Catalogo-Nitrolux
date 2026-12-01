@@ -15,6 +15,7 @@ from fastapi import APIRouter, Depends, Query, Request, Response
 
 from ..security import require_integration_api_key
 from ...services.catalog_service import _load_prebuilt_catalog
+from ...catalog_policy import published_catalog_products
 from .catalog import _catalog_headers, _catalog_payload
 
 
@@ -57,7 +58,7 @@ def _integration_catalog_products() -> tuple[dict, ...]:
         from ...erp_catalog import merge_products_with_erp
 
         products = merge_products_with_erp(products)
-    return tuple(products)
+    return tuple(published_catalog_products(products))
 
 
 def _normalized_category(value: str) -> str:

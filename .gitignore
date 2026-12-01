@@ -1,6 +1,15 @@
+# Python environments and caches
+.venv/
 venv/
 __pycache__/
 *.pyc
+.pytest_cache/
+.pytest_tmp*/
+pytest_tmp*/
+tmp_pytest_work/
+pytest-cache-files-*/
+
+# Local environment and credentials
 .env
 .env.*
 !.env.example
@@ -8,67 +17,37 @@ __pycache__/
 frontend/.env.*
 !frontend/.env.production.example
 
-# Sensitive local access registries
-reports/admin_users.json
-reports/representative_users.json
-reports/online_users.json
-
-# Local editor/assistant state
+# Editor and assistant state; share only the workspace presentation
 .claude/settings.local.json
-.vscode/
+.vscode/*
+!.vscode/settings.json
+.agents/
+.codex-tmp/
+skills-lock.json
 
 # Runtime logs and process output
 /logs/
 *.log
 *.err
 *.out
-*.out.log
-*.err.log
-*.runtime.log
 *.runtime.err
-.codex-*.log
-.codex-*.out.log
-.codex-*.err.log
-/logs/app/*
-/logs/tunnel/*
-!/logs/app/.gitkeep
-!/logs/tunnel/.gitkeep
 
+# Frontend dependencies and build output
 frontend/node_modules/
 frontend/dist/
-frontend/*.runtime.log
-frontend/*.runtime.err
-frontend/.codex-*.log
 
+# Local browser profiles and deployment state
 edge-profile/
 edge-profile-2/
-.pytest_cache/
-.pytest_tmp*/
-pytest_tmp*/
-.pytest_tmp_local/
-tmp_pytest_work/
-pytest-cache-files-*/
-server.log
-server.err
-tmp_6410.png
-tmp_6410_wait.png
-reports/_preview_*.pdf
-reports/_debug_*.json
-reports/.pytest*/
-.codex-tmp/
-reports/POSICAO_ESTOQUE.xlsx
-reports/codigos_sem_foto.csv
-reports/relatorio_fotos_estoque_4digitos.csv
+.vercel/
 
-.vercel
-.env*
-reports/*.lock
-
-# Installed assistant skills and local audit/deployment evidence
-.agents/
-skills-lock.json
+# Local reports, access registries and audit evidence
 /reports/*
 !/reports/catalog_runtime.json
 !/reports/erp_products.json
 !/reports/media_manifest.json
 !/reports/technical_specs.txt
+
+# Temporary screenshots
+tmp_6410.png
+tmp_6410_wait.png

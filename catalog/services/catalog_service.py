@@ -14,6 +14,7 @@ from typing import Dict, List
 
 from ..spreadsheet import fetch_sheet
 from ..product_identity import deduplicate_products
+from ..catalog_policy import published_catalog_products
 
 
 logger = logging.getLogger(__name__)
@@ -137,13 +138,13 @@ def list_catalog_products() -> List[Dict]:
             if now - _catalog_cache_refreshed_at >= _SERVERLESS_CATALOG_TTL_SECONDS:
                 _cached_catalog_products.cache_clear()
                 _catalog_cache_refreshed_at = now
-        return deduplicate_products(list(_cached_catalog_products()))
-    return deduplicate_products(_build_catalog_products())
+        return published_catalog_products(deduplicate_products(list(_cached_catalog_products())))
+    return published_catalog_products(deduplicate_products(_build_catalog_products()))
 
 
 def fetch_sheet_or_local_products(url: str) -> List[Dict]:
     try:
-        return deduplicate_products(fetch_sheet(url))
+        return published_catalog_products(deduplicate_products(fetch_sheet(url)))
     except ValueError as exc:
         logger.warning("Sheet fetch failed, trying local fallback: %s", exc, exc_info=True)
         try:

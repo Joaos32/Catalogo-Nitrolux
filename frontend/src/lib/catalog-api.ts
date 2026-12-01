@@ -2,6 +2,7 @@ import { API_BASES, REQUEST_TIMEOUT_MS } from "./catalog-core";
 import { prepareTechnicalSheet } from "./prepare-technical-sheet";
 import type {
   CatalogExportOptions,
+  GalleryEntry,
   ErpFileRecord,
   ErpFilePreview,
   ErpImportSummary,
@@ -182,6 +183,11 @@ function resolveDownloadImageUrl(value: string): string {
       ["/thumbnail", "/uc"].includes(parsed.pathname);
     const fileId = parsed.searchParams.get("id")?.trim();
 
+    if (parsed.pathname.startsWith("/catalog/media/google-drive/")) {
+      parsed.searchParams.set("size", "detail");
+      return parsed.toString();
+    }
+
     if (isGoogleDriveUrl && fileId) {
       const proxyUrl = new URL(
         `/catalog/media/google-drive/${encodeURIComponent(fileId)}`,
@@ -232,18 +238,67 @@ export async function downloadCatalogExport(options: CatalogExportOptions): Prom
   throw lastError instanceof Error ? lastError : new Error("Não foi possível exportar o catálogo.");
 }
 
+async function fetchDownloadImage(url: string): Promise<{ blob: Blob; extension: string }> {
+  const targetUrl = resolveDownloadImageUrl(url);
+  const response = await fetchWithTimeout(targetUrl, { credentials: "include" });
+  if (!response.ok) {
+    throw new Error(`Resposta não-ok para ${targetUrl}: ${response.status}`);
+  }
+
+  const blob = await response.blob();
+  if (!blob.size || !blob.type.toLowerCase().startsWith("image/")) {
+    throw new Error("O servidor não retornou uma foto válida.");
+  }
+  return { blob, extension: inferExtensionFromUrl(targetUrl, blob.type) };
+}
+
+export async function downloadProductPhotosZip(
+  code: string,
+  gallery: GalleryEntry[]
+): Promise<void> {
+  const seenUrls = new Set<string>();
+  const photos = gallery.filter((entry) => {
+    if (!entry.url || entry.url.startsWith("data:image/svg+xml")) return false;
+    const url = resolveDownloadImageUrl(entry.url);
+    if (seenUrls.has(url)) return false;
+    seenUrls.add(url);
+    return true;
+  });
+  if (!photos.length) throw new Error("Não há fotos disponíveis para baixar.");
+
+  // Build from the displayed gallery, including variants absent from ERP data.
+  // Fetch each photo separately so the ZIP is not subject to the API body limit.
+  const { BlobReader, BlobWriter, ZipWriter } = await import("@zip.js/zip.js/index-native.js");
+  const writer = new ZipWriter(new BlobWriter("application/zip"), {
+    useWebWorkers: false,
+    level: 0,
+  });
+  const safeCode = sanitizeDownloadName(code, "produto");
+  let archive: Blob;
+  try {
+    for (const [index, photo] of photos.entries()) {
+      const { blob, extension } = await fetchDownloadImage(photo.url);
+      const label = sanitizeDownloadName(photo.label, "foto");
+      await writer.add(
+        `${safeCode}-${String(index + 1).padStart(2, "0")}-${label}${extension}`,
+        new BlobReader(blob)
+      );
+    }
+  } finally {
+    // A failed photo must not trigger a download of an incomplete archive.
+    archive = await writer.close();
+  }
+  const objectUrl = URL.createObjectURL(archive);
+  triggerBrowserDownload(objectUrl, `fotos-${safeCode}.zip`);
+  window.setTimeout(() => URL.revokeObjectURL(objectUrl), 1000);
+}
+
 export async function downloadImageFile(url: string, filenameBase: string): Promise<void> {
   const targetUrl = resolveDownloadImageUrl(url);
   const safeBase = sanitizeDownloadName(filenameBase, "imagem-produto");
 
   try {
-    const response = await fetchWithTimeout(targetUrl, { credentials: "include" });
-    if (!response.ok) {
-      throw new Error(`Resposta não-ok para ${targetUrl}: ${response.status}`);
-    }
-
-    const blob = await response.blob();
-    const extension = inferExtensionFromUrl(targetUrl, blob.type);
+    const { blob, extension } = await fetchDownloadImage(url);
     const objectUrl = URL.createObjectURL(blob);
     triggerBrowserDownload(objectUrl, `${safeBase}${extension}`);
     window.setTimeout(() => URL.revokeObjectURL(objectUrl), 1000);

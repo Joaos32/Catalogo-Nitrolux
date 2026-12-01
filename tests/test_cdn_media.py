@@ -55,7 +55,7 @@ def test_catalog_service_reuses_merged_products_on_vercel(monkeypatch):
 
     def list_products():
         calls["products"] += 1
-        return [{"Codigo": "3009"}]
+        return [{"Codigo": "3009", "Categoria": "LUMINARIA"}]
 
     monkeypatch.setenv("VERCEL", "1")
     monkeypatch.setattr(onedrive, "list_local_products", list_products)
@@ -64,8 +64,8 @@ def test_catalog_service_reuses_merged_products_on_vercel(monkeypatch):
     monkeypatch.setattr(catalog_service, "_load_prebuilt_catalog", lambda: None)
     catalog_service._cached_catalog_products.cache_clear()
     try:
-        assert catalog_service.list_catalog_products() == [{"Codigo": "3009"}]
-        assert catalog_service.list_catalog_products() == [{"Codigo": "3009"}]
+        assert catalog_service.list_catalog_products() == [{"Codigo": "3009", "Categoria": "LUMINARIA"}]
+        assert catalog_service.list_catalog_products() == [{"Codigo": "3009", "Categoria": "LUMINARIA"}]
         assert calls["products"] == 1
     finally:
         catalog_service._cached_catalog_products.cache_clear()
@@ -77,6 +77,7 @@ def test_prebuilt_catalog_replaces_local_photo_urls_with_runtime_cdn(monkeypatch
 
     local_product = {
         "Codigo": "3009",
+        "Categoria": "LUMINARIA",
         "URLFoto": "/catalog/local/asset?path=3009_2.jpg",
         "FotoBranco": "/catalog/local/asset?path=3009_1.jpg",
         "FotoAmbient": "/catalog/local/asset?path=3009_3.jpg",

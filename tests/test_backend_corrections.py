@@ -145,18 +145,33 @@ def test_false_admin_flag_remains_false():
         assert response.json()["user"]["is_admin"] is False
 
 
-@pytest.mark.parametrize("missing", [True, False])
-def test_blob_writes_send_atomic_precondition(monkeypatch, missing):
+@pytest.mark.parametrize("missing,etag", [(True, None), (False, '"old-version"'), (False, 'W/"old-version"')])
+def test_blob_writes_send_atomic_precondition(monkeypatch, missing, etag):
     response = Mock(status_code=200)
     response.json.return_value = {"etag": '"new-version"'}
     put = Mock(return_value=response)
     monkeypatch.setattr(blob_versioning.requests, "put", put)
-    version = blob_versioning.put_versioned("private.json", b"{}", token="synthetic-token", expected_etag=None if missing else '"old-version"', expected_missing=missing)
+    version = blob_versioning.put_versioned("private.json", b"{}", token="synthetic-token", expected_etag=etag, expected_missing=missing)
     assert version == '"new-version"'
     headers = put.call_args.kwargs["headers"]
+    assert int(headers["x-cache-control-max-age"]) >= 60
     assert headers["x-allow-overwrite"] == ("0" if missing else "1")
     assert headers.get("x-if-match") == (None if missing else '"old-version"')
     assert put.call_args.kwargs["allow_redirects"] is False
+    response.close.assert_called_once()
+
+
+def test_stale_compressed_blob_version_is_not_overwritten(monkeypatch):
+    response = Mock(status_code=412)
+    response.json.return_value = {"error": {"code": "precondition_failed"}}
+    put = Mock(return_value=response)
+    monkeypatch.setattr(blob_versioning.requests, "put", put)
+    with pytest.raises(blob_versioning.BlobWriteConflictError):
+        blob_versioning.put_versioned("private.json", b"{}", token="synthetic-token",
+                                     expected_etag='W/"stale-version"', expected_missing=False)
+    put.assert_called_once()
+    assert put.call_args.kwargs["headers"]["x-if-match"] == '"stale-version"'
+    assert put.call_args.kwargs["headers"]["x-allow-overwrite"] == "1"
     response.close.assert_called_once()
 
 

@@ -374,6 +374,66 @@ def _token_to_category(token: str, next_token: str = "") -> str | None:
     return None
 
 
+def _reviewed_category_from_tokens(tokens: List[str]) -> str | None:
+    """Recognize reviewed ERP aliases only after the established rules fail."""
+    if not tokens:
+        return None
+    words = set(tokens)
+    if words.intersection({"tecla", "teclas", "interruptor", "interruptores"}):
+        return "INTERRUPTOR E TOMADA" if words.intersection({"tomada", "tomadas", "tom"}) else "INTERRUPTOR"
+    if tokens[:2] == ["inter", "ext"]:
+        return "INTERRUPTOR"
+    if tokens[:2] == ["luz", "noturna"]:
+        return "LUMINARIA"
+    if tokens[:2] == ["controle", "remoto"]:
+        return "CONTROLE REMOTO"
+    if tokens[:3] == ["automatico", "de", "nivel"]:
+        return "SENSOR"
+    if tokens[:2] == ["macho", "prensa"]:
+        return "PLUGUE"
+    if tokens[:2] in (["aro", "pjp"], ["rpda", "giratoria"]):
+        return "RODA E RODIZIO"
+    if (
+        len(tokens) >= 3
+        and tokens[0] in {"duratech", "puretech"}
+        and re.fullmatch(r"[a-z]{3}", tokens[1])
+        and re.fullmatch(r"\d{3}x\d+", tokens[2])
+    ):
+        return "RODA E RODIZIO"
+    if tokens[:2] == ["guarda", "sol"] or (tokens[0] == "conjunto" and "patio" in words):
+        return "MOVEIS E UTILIDADES"
+    if tokens[:2] == ["spare", "parts"] or (tokens[0] == "pecas" and "conserto" in words):
+        return "COMPONENTES E ACESSORIOS"
+    if tokens[:3] == ["quadro", "de", "distribuicao"] or tokens[0] == "conduite":
+        return "ACESSORIOS ELETRICOS"
+    if "soquete" in words and tokens[0] == "caixa":
+        return "COMPONENTES E ACESSORIOS"
+    if words.intersection({"comp", "componente"}) and "led" in words and "publica" in words:
+        return "COMPONENTES E ACESSORIOS"
+    if tokens[:2] == ["bo", "condusflex"]:
+        return "CABO ELETRICO"
+    aliases = {
+        "bulbo": "LAMPADA", "bulbos": "LAMPADA",
+        "soquete": "BOCAL", "soquetes": "BOCAL",
+        "cascata": "PISCA LED", "cascatas": "PISCA LED",
+        "plugue": "PLUGUE", "plugues": "PLUGUE",
+        "tomada": "TOMADA", "tomadas": "TOMADA",
+        "interruptor": "INTERRUPTOR", "interruptores": "INTERRUPTOR",
+        "pulsador": "INTERRUPTOR",
+        "extensao": "EXTENSAO", "extensoes": "EXTENSAO",
+        "campainha": "CAMPAINHA", "cigarra": "CAMPAINHA",
+        "poste": "POSTE", "postes": "POSTE",
+        "globo": "COMPONENTES E ACESSORIOS",
+        "sofa": "MOVEIS E UTILIDADES", "sofas": "MOVEIS E UTILIDADES",
+        "espreguicadeira": "MOVEIS E UTILIDADES", "mesa": "MOVEIS E UTILIDADES",
+        "roupeiro": "MOVEIS E UTILIDADES",
+        "espeespelho": "ESPELHO", "llustre": "LUSTRE",
+        "uminaria": "LUMINARIA", "cconector": "CONECTOR",
+        "anuncidor": "SENSOR", "anunciador": "SENSOR",
+    }
+    return next((aliases[token] for token in tokens if token in aliases), None)
+
+
 def _is_numeric_text(value: str) -> bool:
     return bool(NUMERIC_TEXT_PATTERN.fullmatch(value or ""))
 
@@ -470,6 +530,12 @@ def _to_business_category(category: str, name: str = "", description: str = "") 
 
     for candidate in (name, description, category):
         mapped = _specific_category_from_tokens(_normalized_tokens(candidate))
+        if mapped:
+            return mapped
+
+    # Resolve missing aliases without changing established product categories.
+    for candidate in (name, description, category):
+        mapped = _reviewed_category_from_tokens(_normalized_tokens(candidate))
         if mapped:
             return mapped
 
@@ -1451,19 +1517,19 @@ def _merge_single_product(base: Dict[str, Any], erp: Dict[str, Any]) -> Dict[str
         dept_code=_stringify(erp.get("CODEPTO")),
         sec_code=_stringify(erp.get("CODSEC")),
     )
-    if base_category and base_category.lower() != "sem categoria":
-        if erp_category and not erp_category.startswith("DEPTO "):
-            merged["Categoria"] = _to_business_category(
-                erp_category,
-                _stringify(merged.get("Nome")),
-                _stringify(merged.get("Descricao")),
-            )
-    else:
-        merged["Categoria"] = _to_business_category(
-            erp_category or "Sem categoria",
+    resolved_category = _to_business_category(
+        erp_category,
+        _stringify(merged.get("Nome")),
+        _stringify(merged.get("Descricao")),
+    )
+    # An ERP record without a useful category must not erase an existing one.
+    if resolved_category == "OUTROS ITENS ERP" and base_category:
+        resolved_category = _to_business_category(
+            base_category,
             _stringify(merged.get("Nome")),
             _stringify(merged.get("Descricao")),
         )
+    merged["Categoria"] = resolved_category
 
     for field in ("URLFoto", "FotoBranco", "FotoAmbient", "FotoMedidas"):
         value = _stringify(erp.get(field))

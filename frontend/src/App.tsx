@@ -5,7 +5,6 @@ import { useCatalogFilters } from "./lib/use-catalog-filters";
 import { rememberCatalogPosition, useCatalogNavigation } from "./lib/use-catalog-navigation";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 
-import ExportActions from "./components/ExportActions";
 import ProductCard from "./components/ProductCard";
 import ProductDetail from "./components/ProductDetail";
 import {
@@ -42,7 +41,6 @@ const BRAND_META: Record<
     pageClassName: string;
     heroClassName: string;
     resultLabel: string;
-    exportTitle: string;
   }
 > = {
   nitrolux: {
@@ -53,7 +51,6 @@ const BRAND_META: Record<
     pageClassName: "brand-theme-nitrolux",
     heroClassName: "",
     resultLabel: "linha Nitrolux",
-    exportTitle: "Baixar catálogo Nitrolux",
   },
   pienza: {
     tabLabel: "Pienza",
@@ -63,7 +60,6 @@ const BRAND_META: Record<
     pageClassName: "brand-theme-pienza",
     heroClassName: "hero-premium",
     resultLabel: "coleção Pienza",
-    exportTitle: "Baixar catálogo Pienza",
   },
 };
 function useCatalogProducts() {
@@ -349,15 +345,6 @@ export default function App(): JSX.Element {
     }
   };
 
-  const exportCatalog = (format: CatalogExportFormat) => {
-    return downloadCatalogExport({
-      format,
-      query,
-      category: category === "Todas" ? "" : category,
-      brand,
-    });
-  };
-
   const exportSelectedProduct = async (format: CatalogExportFormat) => {
     if (!selectedProduct) return;
     await downloadCatalogExport({
@@ -499,13 +486,6 @@ export default function App(): JSX.Element {
                   : `${visibleProducts.length} de ${filteredProducts.length} produtos`}
                 {loadingPhotos ? " · Carregando fotos…" : ""}
               </p>
-              <ExportActions
-                title={brandMeta.exportTitle}
-                note={`${filteredProducts.length} produtos da seleção atual. Os filtros também se aplicam ao download.`}
-                onExport={exportCatalog}
-                disabled={loading || Boolean(productsError) || filteredProducts.length === 0}
-                collapsible
-              />
             </div>
             {productsError && (
               <div className="banner banner-warning" role="alert">
