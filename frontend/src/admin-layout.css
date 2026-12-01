@@ -40,6 +40,69 @@
   display: none;
 }
 
+/* Give contact details the full card width instead of squeezing them beside actions. */
+.admin-page .admin-representative-list {
+  align-content: start;
+  overscroll-behavior-y: contain;
+  scrollbar-gutter: stable;
+}
+
+.admin-page .admin-representative-card {
+  grid-template-columns: minmax(0, 1fr);
+  align-items: start;
+  gap: 12px;
+  padding: 16px;
+}
+
+.admin-page .admin-representative-card .admin-file-copy {
+  min-width: 0;
+  gap: 8px;
+}
+
+.admin-page .admin-representative-heading > strong {
+  flex: 1 1 160px;
+  line-height: 1.4;
+}
+
+.admin-page .admin-representative-heading .admin-inline-chip {
+  flex: 0 0 auto;
+}
+
+.admin-page .admin-representative-badges .chip {
+  flex: 0 1 auto;
+  max-width: 100%;
+  overflow: visible;
+  white-space: normal;
+  text-overflow: clip;
+  box-shadow: none;
+}
+
+.admin-page .admin-representative-card .admin-representative-email {
+  overflow-wrap: anywhere;
+  word-break: normal;
+}
+
+.admin-page .admin-representative-card small {
+  font-size: 12px;
+}
+
+.admin-page .admin-representative-actions {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 100px), 1fr));
+  padding-top: 12px;
+  border-top: 1px solid rgba(29, 98, 196, 0.12);
+}
+
+.admin-page .admin-representative-actions .export-button {
+  width: 100%;
+  min-width: 0;
+  min-height: 44px;
+  justify-content: center;
+  padding: 10px 12px;
+  white-space: normal;
+  line-height: 1.4;
+}
+
 @media (max-width: 960px) {
   .admin-page :is(.admin-grid, .admin-grid-products) {
     grid-template-columns: minmax(0, 1fr);
